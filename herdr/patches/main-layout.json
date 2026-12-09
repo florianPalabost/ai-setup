@@ -1,13 +1,12 @@
 {
   "blocks": {
-    "brand": { "from": "workspace-chrome", "to": "workspace-chrome-git" },
-    "sidebar-footer": { "from": "workspace-chrome", "to": "workspace-chrome-git" },
-    "tabs": { "from": "tabs", "to": "tabs-git" },
-    "spaces": { "from": "spaces", "to": "spaces-git" },
-    "agents": { "from": "agents", "to": "agents-git", "unless": "chat" },
-    "main": { "from": "pane", "to": "pane-git", "pane_header": true },
+    "sidebar-top": { "from": "sheet-side", "to": "sheet-side-git" },
+    "spaces": { "from": "sheet-side", "to": "sheet-side-git" },
+    "agents": { "from": "sheet-side", "to": "sheet-side-git", "unless": "chat" },
+    "sidebar-footer": { "from": "sheet-side", "to": "sheet-side-git" },
+    "tabs": { "from": "sheet-tabs", "to": "sheet-tabs-git" },
+    "main": { "from": "sheet-pane", "to": "sheet-pane-git", "pane_header": true },
     "files": { "from": "files", "to": "files-git" },
-    "status": { "from": "workspace-status", "to": "workspace-status-git" },
     "changes": { "from": "changes", "to": "git", "feature": "git" }
   },
   "add": {
@@ -15,6 +14,15 @@
       { "feature": "find", "id": "find", "type": "block", "content": { "mod": "find" } },
       { "feature": "factory", "id": "factory", "type": "block", "content": { "mod": "factory-board", "props": { "panel": true } } },
       { "feature": "automations", "id": "automations", "type": "block", "content": { "mod": "automations" } }
+    ],
+    "work": [
+      {
+        "feature": "usage", "id": "status-row", "type": "row", "size": { "px": 28 },
+        "children": [
+          { "id": "status-fill", "type": "row", "children": [] },
+          { "id": "usage", "type": "block", "content": { "mod": "claude-usage" }, "size": { "px": 290 } }
+        ]
+      }
     ]
   },
   "wrap": {
@@ -27,10 +35,6 @@
           "children": [{ "id": "output", "type": "block", "content": { "mod": "bottom-output" } }]
         }
       ]
-    },
-    "status": {
-      "feature": "usage", "id": "status-row", "type": "row",
-      "after": [{ "id": "usage", "type": "block", "content": { "mod": "claude-usage" }, "size": { "px": 290 } }]
     }
   }
 }
