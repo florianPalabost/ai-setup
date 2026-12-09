@@ -273,7 +273,7 @@ test_shell_is_free_of_bash_4_features() {
 
 test_scripts_keep_lf_line_endings_on_a_windows_checkout() {
   # Arrange
-  local paths=(install.sh lib.sh herdr.sh manifests/skills.txt herdr/patches/tabs.patch herdr/mods/git/main.js)
+  local paths=(install.sh lib.sh herdr.sh manifests/skills.txt herdr/patches/sheet-tabs.patch herdr/mods/git/main.js)
 
   for path in "${paths[@]}"; do
     # Act

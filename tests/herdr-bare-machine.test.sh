@@ -281,7 +281,7 @@ test_a_bare_machine_ends_on_the_git_panel() {
   assert_eq "1" "$(wc -l <"$HERDR/fake-launches.log" | tr -d ' ')" "launches"
   assert_eq "$REPO_COPY/herdr/mods/git" "$(readlink "$HERDR/mods/git")" "git mod link"
   assert_contains "$REPO_COPY/herdr/mods/git/changes.js" "herdr-version: 0.1.12"
-  assert_contains "$HERDR/mods/tabs-git/main.js" '{ id: "changes", label: "Git"'
+  assert_contains "$HERDR/mods/sheet-tabs-git/main.js" '{ id: "changes", label: "Git"'
   assert_eq "git" "$(json_get "$HERDR/layouts/main-git.json" '#changes.content.mod')" "changes slot"
   assert_eq "main-git" "$(json_get "$HERDR/shared.json" layout)" "shown layout"
   assert_contains "$OUT" "main-git is active"
@@ -338,14 +338,14 @@ test_missing_shipped_files_start_the_window_even_with_the_layout_active() {
   herdr_not_installed
   install
   rm "$HERDR/fake-window" "$HERDR/fake-launches.log"
-  rm -r "$HERDR/mods/tabs"
+  rm -r "$HERDR/mods/sheet-tabs"
 
   # Act
   install
 
   # Assert
   assert_file "$HERDR/fake-launches.log"
-  assert_file "$HERDR/mods/tabs/main.js"
+  assert_file "$HERDR/mods/sheet-tabs/main.js"
 }
 
 test_a_window_that_never_opens_times_out_and_the_rest_installs() {
@@ -362,7 +362,7 @@ test_a_window_that_never_opens_times_out_and_the_rest_installs() {
   assert_eq 0 "$code" "exit code"
   assert_contains "$OUT" "herdr didn't answer"
   assert_eq "$REPO_COPY/herdr/mods/git" "$(readlink "$HERDR/mods/git")" "git mod link"
-  assert_no_file "$HERDR/mods/tabs-git"
+  assert_no_file "$HERDR/mods/sheet-tabs-git"
   assert_contains "$OUT" "Done"
 }
 
@@ -408,7 +408,7 @@ test_dry_run_on_a_bare_machine_shows_every_step() {
   assert_contains "$OUT" "[dry-run] ln -s $REPO_COPY/herdr/mods/git $HERDR/mods/git"
   assert_contains "$OUT" "would start herdr and poll"
   assert_contains "$OUT" "would generate $REPO_COPY/herdr/mods/git/changes.js"
-  assert_contains "$OUT" '[dry-run] herdr-app do mod.clone {"name":"tabs","as":"tabs-git"}'
+  assert_contains "$OUT" '[dry-run] herdr-app do mod.clone {"name":"sheet-tabs","as":"sheet-tabs-git"}'
   assert_contains "$OUT" '[dry-run] herdr-app do layout.clone {"name":"main","as":"main-git"}'
   assert_contains "$OUT" '[dry-run] herdr-app do layout.switch {"name":"main-git"}'
 }
