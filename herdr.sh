@@ -17,7 +17,7 @@ HERDR_MOD_ICONS=("git-graph/icons git-graph-icons")
 # files change. A re-run replaces a copy that differs.
 HERDR_COPIED_MODS=(automations)
 # "<shipped mod> <clone> <patch in herdr/patches/>"
-HERDR_MOD_CLONES=("tabs tabs-git tabs.patch" "sheet-tabs sheet-tabs-git sheet-tabs.patch" "sheet-side sheet-side-git sheet-side.patch" "sheet-pane sheet-pane-git sheet-pane.patch" "menu menu-git menu.patch" "new-menu new-menu-git new-menu.patch" "spaces spaces-git spaces.patch" "agents agents-git agents.patch" "pane pane-git pane.patch" "workspace-chrome workspace-chrome-git workspace-chrome.patch" "workspace-status workspace-status-git workspace-status.patch" "files files-git files.patch")
+HERDR_MOD_CLONES=("sheet-tabs sheet-tabs-git sheet-tabs.patch" "sheet-side sheet-side-git sheet-side.patch" "sheet-pane sheet-pane-git sheet-pane.patch" "menu menu-git menu.patch" "new-menu new-menu-git new-menu.patch" "files files-git files.patch")
 HERDR_LAYOUT_SHIPPED=main
 HERDR_LAYOUT=main-git
 HERDR_LAYOUT_EDIT="$HERDR_SRC/patches/main-layout.json"
@@ -40,9 +40,10 @@ HERDR_LAYOUT_REBUILT=0
 # What the leftover check offers to remove. These can't be read from the repo's
 # history: the prototypes were only ever on prototype/* branches. When a mod or
 # clone leaves the lists above, add it here.
-HERDR_DROPPED_MODS=(proto-git proto-graph-community proto-pr-pane proto-prs-panel tabs-proto)
+HERDR_DROPPED_MODS=(proto-git proto-graph-community proto-pr-pane proto-prs-panel tabs-proto
+  tabs-git spaces-git agents-git pane-git workspace-chrome-git workspace-status-git)
 HERDR_DROPPED_LAYOUTS=(main-proto)
-HERDR_DROPPED_KEYS=()
+HERDR_DROPPED_KEYS=("ctrl-alt-a tabs-git.show-automations")
 
 # The version of the binary on disk, which an update can replace under an open window.
 herdr_version() {
@@ -311,11 +312,13 @@ install_herdr_keys() {
       bind$'\t'*) info "${line#bind$'\t'}" ;;
       taken$'\t'*) warn "${line#taken$'\t'}" ;;
     esac
-  done < <(py3 - "$keys" "$BACKUP_DIR" "$DRY_RUN" "${wanted[@]}" <<'PY'
-import json, shutil, sys
+  done < <(HERDR_DROPPED_KEYS_LINES="$(printf '%s\n' ${HERDR_DROPPED_KEYS[@]+"${HERDR_DROPPED_KEYS[@]}"})" \
+    py3 - "$keys" "$BACKUP_DIR" "$DRY_RUN" "${wanted[@]}" <<'PY'
+import json, os, shutil, sys
 from pathlib import Path
 
 keys, backup_dir, dry_run, wanted = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3] == "1", sys.argv[4:]
+dropped = set(filter(None, os.environ["HERDR_DROPPED_KEYS_LINES"].split("\n")))
 bindings = json.loads(keys.read_text())
 section = bindings.setdefault("global", {})
 added = []
@@ -324,7 +327,8 @@ for spec in wanted:
     bound = section.get(key)
     if bound == command:
         continue
-    if bound is not None:
+    # A binding this repo dropped is ours to move.
+    if bound is not None and f"{key} {bound}" not in dropped:
         print(f"taken\t{key} is bound to {bound}, not {command}: left as it is")
         continue
     section[key] = command
