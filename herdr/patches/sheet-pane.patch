@@ -1,0 +1,10 @@
+--- a/main.js
++++ b/main.js
+@@ -45,2 +45,3 @@
+       .hover((s) => s.bg(t.hover).text_color(t.foreground))
++      .cursor_pointer()
+       .on_click((_e, cx) => {
+@@ -73,2 +74,3 @@
+       .text_size(12.5)
++      .cursor_pointer()
+       .on_hover((hovered, cx) => { this.hovered = hovered; cx.notify(); })
