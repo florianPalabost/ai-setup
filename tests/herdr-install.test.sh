@@ -29,7 +29,7 @@ test_install_builds_the_git_panel() {
   assert_contains "$REPO_COPY/herdr/mods/git/changes.js" "herdr-version: 0.1.12"
   assert_contains "$REPO_COPY/herdr/mods/git/changes.js" "export class Changes {"
   assert_contains "$REPO_COPY/herdr/mods/git/changes.js" "export const key = "
-  assert_contains "$REPO_COPY/herdr/mods/git/changes.js" ".when(!this.embedded, (el) => el.child(h_flex().h(42)"
+  assert_contains "$REPO_COPY/herdr/mods/git/changes.js" ".when(!this.embedded, (el) => el.child(h_flex().h(bare ? 32 : 42)"
 }
 
 test_a_switch_that_does_not_land_is_reported() {
