@@ -1,0 +1,164 @@
+--- a/main.js
++++ b/main.js
+@@ -2,3 +2,3 @@
+ import { Button, h_flex, v_flex, ScrollHandle } from "gpui-base";
+-import { spaces, panes, checking, run, openOverlay, closeOverlay, props, theme, window, shared, setShared, layout, settings } from "herdr";
++import { spaces, panes, checking, run, openOverlay, closeOverlay, props, theme, window, shared, setShared, layout, settings, nextCommand, exec, home, watchFolder } from "herdr";
+ import { SIDEBAR, DEFAULT_SIDEBAR_WIDTH, expanded, findNode, railWidth, sidebarMode, sidebarWidthKey, resizeSidebar, rememberWidth, toggleSidebar, hideSidebar, showSidebar } from "./sidebar.js";
+@@ -9,2 +9,18 @@
+ const TAB_HEIGHT = 35;
++const PANELS = [
++  { id: "find", label: "Find", icon: "mods/workspace-chrome/search.svg" },
++  { id: "factory", label: "Factory", icon: "mods/workspace-chrome/layers.svg" },
++  { id: "changes", label: "Git", icon: "mods/workspace-chrome/git-branch.svg" },
++  { id: "automations", label: "Automations", icon: "mods/automations/automations.svg" },
++];
++const PANEL_BUTTON_WIDTH = 32;
++const SHOW_PANEL_PREFIX = "show-";
++const AUTOMATIONS_CLI = "herdr-automations";
++const FINISHED_RUN = new Set(["done", "failed", "cancelled"]);
++const RETRY_UNTIL_CLI_INSTALLED_MS = 30000;
++
++async function automationsCli() {
++  try { if ((await exec(AUTOMATIONS_CLI, ["version"])).code === 0) return AUTOMATIONS_CLI; } catch {}
++  return `${home()}/.local/bin/${AUTOMATIONS_CLI}`;
++}
+ 
+@@ -65,2 +81,51 @@
+     this.edges = { left: [], right: [] };
++    this.unread = 0;
++    if (checking()) return;
++    this.watchingAutomations = false;
++    const watch = (cx) => {
++      if (!this.watchingAutomations && findNode(layout(), "automations")) cx.spawn(async (cx) => this.watchAutomations(cx));
++    };
++    watch(cx);
++    cx.timer.every(RETRY_UNTIL_CLI_INSTALLED_MS, watch);
++    cx.spawn(async () => {
++      for (;;) {
++        const c = await nextCommand();
++        if (c.startsWith(SHOW_PANEL_PREFIX)) this.commandPanel(c.slice(SHOW_PANEL_PREFIX.length));
++      }
++    });
++  }
++
++  async watchAutomations(cx) {
++    this.watchingAutomations = true;
++    try {
++      const cli = await automationsCli();
++      const json = async (args) => {
++        const r = await exec(cli, args);
++        if (r.code !== 0) throw new Error(r.stderr);
++        return JSON.parse(r.stdout);
++      };
++      const countUnread = async () => {
++        const runs = await json(["history", "--json"]);
++        this.unread = runs.filter(r => FINISHED_RUN.has(r.status) && !r.seen).length;
++        cx.notify();
++      };
++      const historyDir = (await json(["ls", "--json"])).state;
++      if (!historyDir) return;
++      await countUnread();
++      for (;;) {
++        await watchFolder(historyDir);
++        await countUnread();
++      }
++    } catch {
++    } finally {
++      this.watchingAutomations = false;
++    }
++  }
++
++  // A command has no render context: it shows the panel without the pending guard.
++  commandPanel(id) {
++    const space = spaces().find(s => s.active);
++    if (space) this.savePanel(space.id, id);
++    run("layout.select", { stack: "panel-body", child: id });
++    run("layout.show", { id: "panel" });
+   }
+@@ -242,3 +307,6 @@
+     }
+-    const enabled = shared("workspace.panels") ?? ["files", "changes"];
++    const body = findNode(root, "panel-body"), bottom = findNode(root, "bottom");
++    const added = PANELS.filter(p => body?.children?.some(child => child.id === p.id));
++    const filesFromWelcome = (shared("workspace.panels") ?? ["files"]).filter(id => id === "files");
++    const enabled = [...filesFromWelcome, ...added.map(p => p.id)];
+     const windows = w?.platform === "windows";
+@@ -253,7 +321,5 @@
+     // Keep room for the active tab before giving any of it to the panels.
+-    const panelWidths = (enabled.includes("files") ? 64 : 0) + (enabled.includes("changes") ? 86 : 0);
+-    const iconWidths = enabled.filter(panel => panel === "files" || panel === "changes").length * 32;
+-    const panelLabels = tabRoom >= 110 + panelWidths;
+-    const panelIcons = panelLabels || tabRoom >= 110 + iconWidths;
+-    const tabWidth = tabRoom - (panelLabels ? panelWidths : panelIcons ? iconWidths : 0);
++    const iconWidths = (enabled.length + (bottom ? 1 : 0)) * PANEL_BUTTON_WIDTH;
++    const panelIcons = tabRoom >= 110 + iconWidths;
++    const tabWidth = tabRoom - (panelIcons ? iconWidths : 0);
+     const narrowTab = tabWidth < 145;
+@@ -262,3 +328,3 @@
+     const button = (id, icon, label, action, round = false, size = round ? 22 : 28) => div().id(id).size(size).flex_none().flex().items_center().justify_center()
+-      .rounded(round ? size / 2 : 6).when(round, el => el.bg(t.raised)).text_color(t.muted).hover(s => s.bg(t.hover).text_color(t.foreground))
++      .rounded(round ? size / 2 : 6).when(round, el => el.bg(t.raised)).text_color(t.muted).hover(s => s.bg(t.hover).text_color(t.foreground)).cursor_pointer()
+       .accessibility_label(label).tooltip(label).on_mouse_down("left", stop).on_click(action).child(icon);
+@@ -281,3 +347,3 @@
+           .when(Number.isFinite(tabWidth), tab => tab.max_w(Math.max(0, tabWidth - (compact ? 0 : 18))).tooltip(name)))
+-        .when(!programSheet, el => el.hover(s => s.bg(t.hover)))
++        .when(!programSheet, el => el.hover(s => s.bg(t.hover))).cursor_pointer()
+         .text_color(ink)
+@@ -289,3 +355,3 @@
+         })
+-        .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "menu", kind: "popup", width: 200, props: { tab: "tab", target: { id: c.id, space: space.id } } }); })
++        .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "menu-git", kind: "popup", width: 200, props: { tab: "tab", target: { id: c.id, space: space.id } } }); })
+         .when(Boolean(program?.icon), el => el.child(div().flex_none().opacity(c.active ? 1 : 0.6)
+@@ -296,3 +362,3 @@
+         .when(!squeeze && (c.status === "blocked" || c.status === "done"), el => el.child(div().size(6).rounded(3).bg(t[c.status])))
+-        .when(c.active && !squeeze, el => el.child(div().id(`close-${c.id}`).flex_none().text_color(closeInk ?? t.dim).hover(s => s.text_color(ink))
++        .when(c.active && !squeeze, el => el.child(div().id(`close-${c.id}`).flex_none().text_color(closeInk ?? t.dim).hover(s => s.text_color(ink)).cursor_pointer()
+           .accessibility_label("Close tab").tooltip("Close tab")
+@@ -325,3 +391,3 @@
+       .child(h_flex().id(`more-${side}`).h(22).px(7).items_center().rounded(11).text_size(11.5).font_medium()
+-        .bg(t.raised).text_color(t.muted).hover(s => s.bg(t.hover).text_color(t.foreground))
++        .bg(t.raised).text_color(t.muted).hover(s => s.bg(t.hover).text_color(t.foreground)).cursor_pointer()
+         .accessibility_label(`${hidden.length} more tabs`).tooltip(`${hidden.length} more`)
+@@ -333,3 +399,3 @@
+       .child(globalThis.window.paint_path(rect, Background.linear_gradient(side === "left" ? 270 : 90, `${t.chrome}00`, t.chrome)).absolute().top(0).left(0).size_full());
+-    const panel = findNode(root, "panel"), body = findNode(root, "panel-body");
++    const panel = findNode(root, "panel");
+     this.syncPanel(space, panel, body, enabled, cx);
+@@ -337,8 +403,16 @@
+       const on = panel && !panel.hidden && body?.active === id;
+-      return h_flex().id(`panel-${id}`).h(28).px(9).gap(6).flex_none().items_center().rounded(7)
+-        .accessibility_label(label).when(!panelLabels, el => el.tooltip(label))
++      const badge = id === "automations" ? this.unread : 0;
++      return h_flex().id(`panel-${id}`).h(28).min_w(28).px(7).gap(5).flex_none().items_center().justify_center().rounded(7)
++        .accessibility_label(label).tooltip(label)
+         .text_size(12.5).when(on, el => el.bg(t.selected)).text_color(on ? t.foreground : t.muted)
+-        .hover(s => s.bg(t.hover)).on_mouse_down("left", stop)
+-        .on_click((_e, cx) => this.choosePanel(space, on ? null : id, cx)).child(svg(icon).size(14)).when(panelLabels, el => el.child(label));
++        .hover(s => (on ? s : s.bg(t.hover)).text_color(t.foreground)).cursor_pointer().on_mouse_down("left", stop)
++        .on_click((_e, cx) => this.choosePanel(space, on ? null : id, cx)).child(svg(icon).size(14))
++        .when(badge > 0, el => el.child(div().h(15).min_w(15).px(4).rounded(8).flex().items_center().justify_center()
++          .bg(t.accent).text_color(t.background).text_size(10).font_semibold().child(String(badge))));
+     };
++    const bottomButton = () => h_flex().id("panel-bottom").size(28).flex_none().items_center().justify_center().rounded(7)
++      .bg(bottom.hidden ? t.chrome : t.selected).text_color(bottom.hidden ? t.muted : t.foreground)
++      .hover(s => (bottom.hidden ? s.bg(t.hover) : s).text_color(t.foreground)).cursor_pointer().on_mouse_down("left", stop)
++      .on_click(() => run("layout.toggle", { id: "bottom" }))
++      .tooltip("Output").accessibility_label("Output").child(svg("mods/workspace-chrome/terminal.svg").size(14));
+     const windowIcon = name => svg(`mods/tabs/win-${name}.svg`).size(windows && !compact ? 16 : 14);
+@@ -356,3 +430,3 @@
+         .child(Button.new("restore-sidebar").size(28).flex_none().flex().items_center().justify_center().rounded(6)
+-          .text_color(t.muted).hover(s => s.bg(t.hover).text_color(t.foreground)).focus(s => s.bg(t.selected))
++          .text_color(t.muted).hover(s => s.bg(t.hover).text_color(t.foreground)).cursor_pointer().focus(s => s.bg(t.selected))
+           .accessibility_label("Show sidebar").tooltip("Show sidebar").on_mouse_down("left", stop)
+@@ -368,3 +442,3 @@
+       .child(div().h(TAB_HEIGHT).self_end().flex_none().flex().items_center()
+-        .child(button("tab-new", svg("mods/workspace-chrome/plus.svg").size(15), "New tab", () => openOverlay({ mod: "new-menu", kind: "popup", width: 250, height: 512 }))))
++        .child(button("tab-new", svg("mods/workspace-chrome/plus.svg").size(15), "New tab", () => openOverlay({ mod: "new-menu-git", kind: "popup", width: 250, height: 512 }))))
+       .child(div().flex_1())
+@@ -372,3 +446,4 @@
+         .when(panelIcons && enabled.includes("files"), el => el.child(panelButton("files", "Files", "mods/files/file.svg")))
+-        .when(panelIcons && enabled.includes("changes"), el => el.child(panelButton("changes", "Changes", "mods/changes/changes.svg")))
++        .when(panelIcons, el => el.children(added.map(p => panelButton(p.id, p.label, p.icon))))
++        .when(panelIcons && Boolean(bottom), el => el.child(bottomButton()))
+         .when(w?.buttons, el => el.child(h_flex().ml(compact ? 0 : 16).gap(compact ? 4 : 8).flex_none()
