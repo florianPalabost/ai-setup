@@ -129,6 +129,32 @@ patch_applies() {
   return "$status"
 }
 
+# Make the mod folder $3 the mod folder $1 with the patch $2 applied, which names
+# each file it changes by its path in the mod. If it doesn't apply, return 1 and
+# leave $3 alone. $1 and $3 can be the same folder.
+patched_mod() {
+  local src="$1" patch="$2" dst="$3" dir status=0
+  dir="$(mktemp -d)"
+  cp -R "$src/." "$dir"
+  if patch -s -f -F0 -p1 -d "$dir" -i "$patch" >/dev/null 2>&1; then
+    mkdir -p "$dst"
+    cp -R "$dir/." "$dst"
+  else
+    status=1
+  fi
+  rm -rf "$dir"
+  return "$status"
+}
+
+# Whether the patch $2 applies to the mod folder $1. Writes nothing.
+mod_patch_applies() {
+  local out status=0
+  out="$(mktemp -d)"
+  patched_mod "$1" "$2" "$out" || status=1
+  rm -rf "$out"
+  return "$status"
+}
+
 # Whether the file $1 already has the patch $2. Writes nothing.
 patch_applied() {
   patch -s -f -F0 -p1 -R --dry-run -d "$(dirname "$1")" -i "$2" >/dev/null 2>&1
@@ -396,19 +422,19 @@ restore_backup() {
 # anything fails, a clone already there stays as it was.
 build_mod_clone() {
   local shipped="$1" clone="$2" patch="$HERDR_SRC/patches/$3" check_output
-  local source_js="$HERDR_HOME/mods/$shipped/main.js" dir="$HERDR_HOME/mods/$clone"
-  if [[ ! -f "$source_js" ]]; then
-    warn "$source_js not found: start herdr once, then re-run install"
+  local source="$HERDR_HOME/mods/$shipped" dir="$HERDR_HOME/mods/$clone"
+  if [[ ! -f "$source/main.js" ]]; then
+    warn "$source/main.js not found: start herdr once, then re-run install"
     return 1
   fi
-  if ! patch_applies "$source_js" "$patch"; then
+  if ! mod_patch_applies "$source" "$patch"; then
     warn_build_failed "$patch" "$clone" "$dir"
     return 1
   fi
   backup "$dir"
   if ((DRY_RUN)); then
     run herdr-app do mod.clone "{\"name\":\"$shipped\",\"as\":\"$clone\"}"
-    info "[dry-run] would apply ${patch#"$REPO_DIR"/} to $dir/main.js"
+    info "[dry-run] would apply ${patch#"$REPO_DIR"/} to $dir"
     return 0
   fi
   if ! herdr-app do mod.clone "{\"name\":\"$shipped\",\"as\":\"$clone\"}" >/dev/null; then
@@ -416,7 +442,7 @@ build_mod_clone() {
     warn "herdr could not clone $shipped as $clone"
     return 1
   fi
-  if ! patched_copy "$dir/main.js" "$patch" "$dir/main.js"; then
+  if ! patched_mod "$dir" "$patch" "$dir"; then
     restore_backup "$dir"
     warn_build_failed "$patch" "$clone" "$dir"
     return 1
@@ -850,7 +876,7 @@ preview_first_build() {
   for spec in "${HERDR_MOD_CLONES[@]}"; do
     read -r shipped clone patch <<<"$spec"
     run herdr-app do mod.clone "{\"name\":\"$shipped\",\"as\":\"$clone\"}"
-    info "[dry-run] would apply herdr/patches/$patch to $HERDR_HOME/mods/$clone/main.js"
+    info "[dry-run] would apply herdr/patches/$patch to $HERDR_HOME/mods/$clone"
   done
   run herdr-app do layout.clone "{\"name\":\"$HERDR_LAYOUT_SHIPPED\",\"as\":\"$HERDR_LAYOUT\"}"
   info "[dry-run] would apply ${HERDR_LAYOUT_EDIT#"$REPO_DIR"/} to $HERDR_HOME/layouts/$HERDR_LAYOUT.json"

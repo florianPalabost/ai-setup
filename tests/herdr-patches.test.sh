@@ -17,22 +17,27 @@ patches_herdr_chat() {
 test_patched_mods_are_valid_javascript() {
   # Arrange
   new_repo_copy
-  local patch name built="$SANDBOX/built.mjs"
+  local patch name script built="$SANDBOX/built"
 
   for patch in "$REPO_COPY"/herdr/patches/*.patch; do
     name="$(basename "$patch" .patch)"
     patches_herdr_chat "$name" && continue
-    rm -f "$built"
+    rm -rf "$built"
 
     # Act
-    install_function patched_copy "$TESTS_DIR/fixtures/shipped/mods/$name/main.js" "$patch" "$built"
+    install_function patched_mod "$TESTS_DIR/fixtures/shipped/mods/$name" "$patch" "$built"
 
     # Assert
-    if [[ ! -f "$built" ]]; then
+    if [[ ! -d "$built" ]]; then
       fail "$name.patch does not apply to its fixture"
-    elif ! node --check "$built" >"$SANDBOX/syntax" 2>&1; then
-      fail "$name.patch builds invalid JavaScript: $(grep -m1 SyntaxError "$SANDBOX/syntax")"
+      continue
     fi
+    for script in "$built"/*.js; do
+      cp "$script" "$SANDBOX/check.mjs"
+      if ! node --check "$SANDBOX/check.mjs" >"$SANDBOX/syntax" 2>&1; then
+        fail "$name.patch builds invalid JavaScript in $(basename "$script"): $(grep -m1 SyntaxError "$SANDBOX/syntax")"
+      fi
+    done
   done
 }
 
