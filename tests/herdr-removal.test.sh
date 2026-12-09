@@ -139,7 +139,7 @@ test_answering_yes_moves_them_to_the_backup() {
 # A herdr release that touched our edit, so install can't build the Git layout
 # and leaves main-proto showing.
 leave_the_git_layout_unbuildable() {
-  printf '// upstream rewrote the tab bar\n' >"$HERDR/mods/tabs/main.js"
+  printf '// upstream rewrote the tab bar\n' >"$HERDR/mods/sheet-tabs/main.js"
 }
 
 test_yes_with_no_git_layout_switches_to_main_first() {
@@ -279,7 +279,7 @@ test_machine_local_files_are_never_listed() {
     mods/proto-pr-pane mods/proto-prs-panel mods/tabs-proto)"
   listed="$(tr -d '\r' <"$OUT" | sed -n "s#^ *herdr-[a-z]*  $HERDR/##p" | LC_ALL=C sort)"
   assert_eq "$expected" "$listed" "listed"
-  for path in mods/my-own mods/tabs-edited mods/tabs mods/changes mods/git mods/tabs-git layouts/my-layout.json \
+  for path in mods/my-own mods/tabs-edited mods/sheet-tabs mods/changes mods/git mods/sheet-tabs-git layouts/my-layout.json \
     layouts/main.json layouts/main-git.json layouts/.state/main-proto.json data/proto-git/state.json \
     keys.json settings.json shared.json; do
     assert_file "$HERDR/$path"

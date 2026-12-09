@@ -16,11 +16,11 @@ test_install_builds_the_git_panel() {
   # Assert
   assert_eq 0 "$code" "exit code"
   assert_eq "$REPO_COPY/herdr/mods/git" "$(readlink "$HERDR/mods/git")" "git mod link"
-  assert_contains "$HERDR/mods/tabs-git/main.js" '{ id: "changes", label: "Git", icon: "mods/workspace-chrome/git-branch.svg" }'
-  assert_contains "$HERDR/mods/tabs-git/main.js" '.children(added.map(p => panelButton(p.id, p.label, p.icon)))'
-  assert_contains "$HERDR/mods/tabs-git/main.js" 'panelButton("files", "Files", "mods/files/file.svg")'
-  assert_contains "$HERDR/mods/tabs-git/main.js" 'mods/tabs-git/win-min.svg'
-  assert_eq "tabs" "$(json_get "$HERDR/mods/tabs-git/mod.json" cloned_from.name)" "tabs-git cloned_from"
+  assert_contains "$HERDR/mods/sheet-tabs-git/main.js" '{ id: "changes", label: "Git", icon: "mods/workspace-chrome/git-branch.svg" }'
+  assert_contains "$HERDR/mods/sheet-tabs-git/main.js" '.children(added.map(p => panelButton(p.id, p.label, p.icon)))'
+  assert_contains "$HERDR/mods/sheet-tabs-git/main.js" 'panelButton("files", "Files", "mods/files/file.svg")'
+  assert_contains "$HERDR/mods/sheet-tabs-git/main.js" 'mods/sheet-tabs-git/foot-'
+  assert_eq "sheet-tabs" "$(json_get "$HERDR/mods/sheet-tabs-git/mod.json" cloned_from.name)" "sheet-tabs-git cloned_from"
   assert_eq "git" "$(json_get "$HERDR/layouts/main-git.json" '#changes.content.mod')" "changes slot"
   assert_eq "files-git" "$(json_get "$HERDR/layouts/main-git.json" '#files.content.mod')" "files slot"
   assert_eq "sheet-tabs-git" "$(json_get "$HERDR/layouts/main-git.json" '#tabs.content.mod')" "tabs block"
@@ -61,7 +61,7 @@ test_shipped_files_are_left_alone() {
   install
 
   # Assert
-  cmp -s "$TESTS_DIR/fixtures/shipped/mods/tabs/main.js" "$HERDR/mods/tabs/main.js" || fail "shipped tabs changed"
+  cmp -s "$TESTS_DIR/fixtures/shipped/mods/sheet-tabs/main.js" "$HERDR/mods/sheet-tabs/main.js" || fail "shipped sheet-tabs changed"
   cmp -s "$TESTS_DIR/fixtures/shipped/mods/changes/main.js" "$HERDR/mods/changes/main.js" || fail "shipped changes changed"
   cmp -s "$TESTS_DIR/fixtures/shipped/layouts/main.json" "$HERDR/layouts/main.json" || fail "shipped layout changed"
 }
@@ -87,7 +87,7 @@ test_a_rerun_with_the_layout_active_asks_nothing_of_herdr() {
 
 # What a herdr release that touched our edited lines would look like.
 break_shipped_tabs() {
-  printf '// upstream rewrote the tab bar\n' >"$HERDR/mods/tabs/main.js"
+  printf '// upstream rewrote the tab bar\n' >"$HERDR/mods/sheet-tabs/main.js"
 }
 
 break_shipped_changes() {
@@ -96,7 +96,7 @@ break_shipped_changes() {
 
 # An upstream layout with no `changes` slot, in valid JSON.
 break_shipped_layout() {
-  printf '{"id":"root","type":"row","children":[{"id":"tabs","type":"block","content":{"mod":"tabs"}}]}' >"$HERDR/layouts/main.json"
+  printf '{"id":"root","type":"row","children":[{"id":"tabs","type":"block","content":{"mod":"sheet-tabs"}}]}' >"$HERDR/layouts/main.json"
 }
 
 assert_on_main_with_mods_unused() {
@@ -118,8 +118,8 @@ test_tabs_patch_failing_with_no_clone_stays_on_main() {
 
   # Assert
   assert_on_main_with_mods_unused "$code"
-  assert_no_file "$HERDR/mods/tabs-git"
-  assert_contains "$OUT" "herdr/patches/tabs.patch no longer applies to herdr 0.1.12"
+  assert_no_file "$HERDR/mods/sheet-tabs-git"
+  assert_contains "$OUT" "herdr/patches/sheet-tabs.patch no longer applies to herdr 0.1.12"
   assert_contains "$OUT" "staying on the current layout"
 }
 
@@ -160,17 +160,17 @@ test_a_failing_rebuild_keeps_the_last_good_mod_clone() {
   herdr_with_window
   install
   local good
-  good="$(cksum <"$HERDR/mods/tabs-git/main.js")"
+  good="$(cksum <"$HERDR/mods/sheet-tabs-git/main.js")"
   break_shipped_tabs
 
   # Act
-  install_function build_mod_clone tabs tabs-git tabs.patch
+  install_function build_mod_clone sheet-tabs sheet-tabs-git sheet-tabs.patch
   local code=$?
 
   # Assert
   assert_eq 1 "$code" "exit code"
-  assert_eq "$good" "$(cksum <"$HERDR/mods/tabs-git/main.js")" "tabs-git"
-  assert_contains "$OUT" "keeping the last good tabs-git"
+  assert_eq "$good" "$(cksum <"$HERDR/mods/sheet-tabs-git/main.js")" "sheet-tabs-git"
+  assert_contains "$OUT" "keeping the last good sheet-tabs-git"
 }
 
 test_a_rebuild_replaces_the_clone_when_the_patch_applies() {
@@ -181,13 +181,13 @@ test_a_rebuild_replaces_the_clone_when_the_patch_applies() {
   window_started_on 0.1.13
 
   # Act
-  install_function build_mod_clone tabs tabs-git tabs.patch
+  install_function build_mod_clone sheet-tabs sheet-tabs-git sheet-tabs.patch
   local code=$?
 
   # Assert
   assert_eq 0 "$code" "exit code"
-  assert_eq "0.1.13" "$(json_get "$HERDR/mods/tabs-git/mod.json" cloned_from.version)" "clone version"
-  assert_contains "$HERDR/mods/tabs-git/main.js" '{ id: "changes", label: "Git"'
+  assert_eq "0.1.13" "$(json_get "$HERDR/mods/sheet-tabs-git/mod.json" cloned_from.version)" "clone version"
+  assert_contains "$HERDR/mods/sheet-tabs-git/main.js" '{ id: "changes", label: "Git"'
 }
 
 test_a_failing_rebuild_keeps_the_last_good_changes_code() {
@@ -235,12 +235,12 @@ test_a_refused_clone_puts_the_last_good_one_back() {
   herdr_with_window
   install
   local good_mod good_layout
-  good_mod="$(cksum <"$HERDR/mods/tabs-git/main.js")"
+  good_mod="$(cksum <"$HERDR/mods/sheet-tabs-git/main.js")"
   good_layout="$(cksum <"$HERDR/layouts/main-git.json")"
   touch "$HERDR/fake-mod.clone-fails" "$HERDR/fake-layout.clone-fails"
 
   # Act
-  install_function build_mod_clone tabs tabs-git tabs.patch
+  install_function build_mod_clone sheet-tabs sheet-tabs-git sheet-tabs.patch
   local mod_code=$?
   install_function build_layout
   local layout_code=$?
@@ -248,7 +248,7 @@ test_a_refused_clone_puts_the_last_good_one_back() {
   # Assert
   assert_eq 1 "$mod_code" "mod exit code"
   assert_eq 1 "$layout_code" "layout exit code"
-  assert_eq "$good_mod" "$(cksum <"$HERDR/mods/tabs-git/main.js")" "tabs-git"
+  assert_eq "$good_mod" "$(cksum <"$HERDR/mods/sheet-tabs-git/main.js")" "sheet-tabs-git"
   assert_eq "$good_layout" "$(cksum <"$HERDR/layouts/main-git.json")" "main-git"
 }
 
@@ -325,7 +325,7 @@ test_dry_run_changes_nothing() {
   assert_no_file "$HERDR/fake-calls.log"
   assert_contains "$OUT" "[dry-run] ln -s $REPO_COPY/herdr/mods/git $HERDR/mods/git"
   assert_contains "$OUT" "would generate $REPO_COPY/herdr/mods/git/changes.js from herdr 0.1.12"
-  assert_contains "$OUT" '[dry-run] herdr-app do mod.clone {"name":"tabs","as":"tabs-git"}'
+  assert_contains "$OUT" '[dry-run] herdr-app do mod.clone {"name":"sheet-tabs","as":"sheet-tabs-git"}'
   assert_contains "$OUT" '[dry-run] herdr-app do layout.clone {"name":"main","as":"main-git"}'
   assert_contains "$OUT" '[dry-run] herdr-app do layout.switch {"name":"main-git"}'
 }
@@ -345,7 +345,7 @@ test_dry_run_reports_a_failing_patch() {
   # Assert
   assert_eq 0 "$code" "exit code"
   assert_eq "$before" "$(tree_state)" "home"
-  assert_contains "$OUT" "herdr/patches/tabs.patch no longer applies"
+  assert_contains "$OUT" "herdr/patches/sheet-tabs.patch no longer applies"
   assert_lacks "$OUT" "layout.switch"
 }
 

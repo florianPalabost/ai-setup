@@ -21,7 +21,7 @@ test_machine_local_and_generated_files_stay_untracked() {
 test_own_mods_and_patches_are_tracked() {
   # Arrange
   new_repo_copy
-  local tracked=(herdr/mods/git/main.js herdr/mods/git/mod.json herdr/patches/tabs.patch herdr/patches/changes.patch herdr/patches/main-layout.json)
+  local tracked=(herdr/mods/git/main.js herdr/mods/git/mod.json herdr/patches/sheet-tabs.patch herdr/patches/changes.patch herdr/patches/main-layout.json)
 
   for path in "${tracked[@]}"; do
     # Act / Assert
