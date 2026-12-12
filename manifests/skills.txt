@@ -1,6 +1,8 @@
 # Third-party skills installed by install.sh.
 # Format:
-#   skills  <owner/repo>  <skill name>       -> installed with `npx skills add` (lives in ~/.agents/skills)
+#   skills  <owner/repo or domain>  <skill name>
+#                                            -> installed with `npx skills add` (lives in ~/.agents/skills);
+#                                               a domain serves its skills from /.well-known/agent-skills
 #   git     <clone url>   <path in repo>  [<name>]
 #                                            -> cloned, then <path> is linked as a skill
 #                                               and <path>/commands/*.md as slash commands.
@@ -11,9 +13,30 @@
 #                                               .claude-plugin/plugin.json ships is linked
 #                                               like a git line; <skill>=<name> renames one.
 
-skills  DnzzL/herdr-automations  herdr-automations
+skills  DnzzL/herdr-automations   herdr-automations
+skills  archify.si                archify
+skills  archify.si                archify-pr
 skills  herdrdev/herdr-core       herdr-core
 skills  humanlayer/skills         show-me
+skills  mattpocock/skills         decision-mapping
+skills  mattpocock/skills         design-an-interface
+skills  mattpocock/skills         edit-article
+skills  mattpocock/skills         git-guardrails-claude-code
+skills  mattpocock/skills         migrate-to-shoehorn
+skills  mattpocock/skills         obsidian-vault
+skills  mattpocock/skills         qa
+skills  mattpocock/skills         request-refactor-plan
+skills  mattpocock/skills         resolving-merge-conflicts
+skills  mattpocock/skills         review
+skills  mattpocock/skills         scaffold-exercises
+skills  mattpocock/skills         setup-pre-commit
+skills  mattpocock/skills         to-issues
+skills  mattpocock/skills         to-prd
+skills  mattpocock/skills         ubiquitous-language
+skills  mattpocock/skills         writing-beats
+skills  mattpocock/skills         writing-fragments
+skills  mattpocock/skills         writing-great-skills
+skills  mattpocock/skills         writing-shape
 skills  vercel-labs/agent-skills  vercel-react-best-practices
 skills  vercel-labs/agent-skills  web-design-guidelines
 skills  vercel-labs/skills        find-skills

@@ -119,11 +119,14 @@ for plugin in installed_plugins:
 plugin_rows.sort()
 
 # Skills: `npx skills` ones from its lock file, then vendored git checkouts.
+# The lock keeps entries for skills since swapped for a vendored link, so
+# the link wins and those entries are left out.
 lock = json.loads(skill_lock.read_text())["skills"] if skill_lock.exists() else {}
+vendored_names = {name for name, _, _ in vendored}
 npx_rows = sorted(
     ["skills", entry["source"], name]
     for name, entry in lock.items()
-    if name not in ignored and entry.get("sourceType") == "github"
+    if name not in ignored | vendored_names and entry.get("sourceType") in ("github", "well-known")
 )
 # A repo whose linked skills are exactly the ones its plugin ships collapses
 # into one plugin-skills line, otherwise it gets a git line per skill. Either

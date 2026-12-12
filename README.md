@@ -164,6 +164,7 @@ GLOSSARY.md, docs/adr/            vocabulary and design decisions
 
 | Skill | Source |
 | --- | --- |
+| `archify`, `archify-pr` | [archify.si](https://archify.si) ([tt-a1i/archify](https://github.com/tt-a1i/archify)) |
 | `find-skills` | [vercel-labs/skills](https://github.com/vercel-labs/skills) |
 | `show-me` | [humanlayer/skills](https://github.com/humanlayer/skills) |
 | `unslop` | [cursor/plugins](https://github.com/cursor/plugins) |
@@ -171,7 +172,7 @@ GLOSSARY.md, docs/adr/            vocabulary and design decisions
 | `visual-explainer` (+ `/diff-review`, `/plan-review`, `/project-recap`…) | [nicobailon/visual-explainer](https://github.com/nicobailon/visual-explainer) |
 | `grill-me`, `grill-with-docs`, `to-spec`, `to-tickets`, `implement`, `tdd`, `matt-code-review`, `retro`, `ask-matt`… | [mattpocock/skills](https://github.com/mattpocock/skills) |
 
-mattpocock/skills is my main workflow; run `/ask-matt` to pick the right skill. It's vendored rather than installed as a plugin, so its skills have no `mattpocock-skills:` prefix. Its `code-review` is installed as `matt-code-review` so it doesn't clash with the built-in `/code-review`.
+mattpocock/skills is my main workflow; run `/ask-matt` to pick the right skill. It's vendored rather than installed as a plugin, so its skills have no `mattpocock-skills:` prefix. The skills its plugin no longer ships (`to-prd`, `to-issues`, `qa`, `review`, the `writing-*` ones…) are installed with `npx skills` instead. Its `code-review` is installed as `matt-code-review` so it doesn't clash with the built-in `/code-review`.
 
 ### Per-project tooling (not installed globally)
 
