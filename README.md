@@ -164,6 +164,7 @@ GLOSSARY.md, docs/adr/            vocabulary and design decisions
 
 | Skill | Source |
 | --- | --- |
+| `archify`, `archify-pr` | [archify.si](https://archify.si) ([tt-a1i/archify](https://github.com/tt-a1i/archify)) |
 | `find-skills` | [vercel-labs/skills](https://github.com/vercel-labs/skills) |
 | `show-me` | [humanlayer/skills](https://github.com/humanlayer/skills) |
 | `unslop` | [cursor/plugins](https://github.com/cursor/plugins) |
