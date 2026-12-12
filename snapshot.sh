@@ -123,7 +123,7 @@ lock = json.loads(skill_lock.read_text())["skills"] if skill_lock.exists() else 
 npx_rows = sorted(
     ["skills", entry["source"], name]
     for name, entry in lock.items()
-    if name not in ignored and entry.get("sourceType") == "github"
+    if name not in ignored and entry.get("sourceType") in ("github", "well-known")
 )
 # A repo whose linked skills are exactly the ones its plugin ships collapses
 # into one plugin-skills line, otherwise it gets a git line per skill. Either
