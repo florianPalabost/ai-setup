@@ -1,6 +1,8 @@
 # Third-party skills installed by install.sh.
 # Format:
-#   skills  <owner/repo>  <skill name>       -> installed with `npx skills add` (lives in ~/.agents/skills)
+#   skills  <owner/repo or domain>  <skill name>
+#                                            -> installed with `npx skills add` (lives in ~/.agents/skills);
+#                                               a domain serves its skills from /.well-known/agent-skills
 #   git     <clone url>   <path in repo>  [<name>]
 #                                            -> cloned, then <path> is linked as a skill
 #                                               and <path>/commands/*.md as slash commands.
