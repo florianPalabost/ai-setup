@@ -593,9 +593,9 @@ install_plugin_skills() {
 
 # $1: "vendored" to only handle the git and plugin-skills lines.
 install_skills() {
-  local only="${1:-}" type source target
+  local only="${1:-}" type source target ref
   log "Third-party skills (manifests/skills.txt${only:+, $only only})"
-  while read -r type source target _; do
+  while read -r type source target ref; do
     if [[ -n "$only" && "$type" == "skills" ]]; then
       continue
     fi
@@ -604,7 +604,7 @@ install_skills() {
         if [[ -e "$CLAUDE_DIR/skills/$target" ]]; then
           info "$target already installed"
         elif require npx "skill $target"; then
-          run npx -y skills add "$source" --global --yes --agent claude-code --skill "$target" </dev/null ||
+          run npx -y skills add "$source${ref:+#$ref}" --global --yes --agent claude-code --skill "$target" </dev/null ||
             warn "could not install skill $target from $source"
         fi
         ;;

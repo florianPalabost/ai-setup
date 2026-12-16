@@ -5,11 +5,48 @@
 # shellcheck source=tests/helpers.sh
 source "$(dirname "${BASH_SOURCE[0]}")/helpers.sh"
 
+test_a_pinned_skill_is_installed_from_its_tag() {
+  # Arrange
+  new_repo_copy
+  printf 'skills  owner/repo  gone  v1.0.1\nskills  owner/repo  current\n' >"$REPO_COPY/manifests/skills.txt"
+
+  # Act
+  install_function install_skills
+
+  # Assert
+  assert_contains "$SANDBOX/npx-calls.log" "skills add owner/repo#v1.0.1 --global --yes --agent claude-code --skill gone"
+  assert_contains "$SANDBOX/npx-calls.log" "skills add owner/repo --global --yes --agent claude-code --skill current"
+}
+
 snapshot_with_lock() {
   mkdir -p "$SANDBOX_HOME/.claude/plugins" "$SANDBOX_HOME/.claude/skills" "$SANDBOX_HOME/.agents"
   printf '{}' >"$SANDBOX_HOME/.claude/plugins/known_marketplaces.json"
   printf '%s' "$1" >"$SANDBOX_HOME/.agents/.skill-lock.json"
   in_sandbox bash "$REPO_COPY/snapshot.sh" >"$SANDBOX/out" 2>&1
+}
+
+test_snapshot_records_the_tag_a_skill_was_installed_from() {
+  # Arrange
+  new_repo_copy
+  printf '# Format\n\nskills  owner/repo  other\n' >"$REPO_COPY/manifests/skills.txt"
+
+  # Act
+  snapshot_with_lock '{"skills":{"gone":{"source":"owner/repo","sourceType":"github","ref":"v2.0.0"}}}'
+
+  # Assert
+  assert_eq "skills owner/repo gone v2.0.0" "$(tail -n 1 "$REPO_COPY/manifests/skills.txt" | tr -s ' ')" "entry"
+}
+
+test_snapshot_keeps_a_pin_the_lock_does_not_know() {
+  # Arrange
+  new_repo_copy
+  printf '# Format\n\nskills  owner/repo  gone  v1.0.1\n' >"$REPO_COPY/manifests/skills.txt"
+
+  # Act
+  snapshot_with_lock '{"skills":{"gone":{"source":"owner/repo","sourceType":"github"}}}'
+
+  # Assert
+  assert_eq "skills owner/repo gone v1.0.1" "$(tail -n 1 "$REPO_COPY/manifests/skills.txt" | tr -s ' ')" "entry"
 }
 
 test_plugins_built_into_claude_are_left_alone() {
@@ -29,5 +66,8 @@ test_plugins_built_into_claude_are_left_alone() {
   assert_lacks "$SANDBOX/out" "verbs@builtin"
 }
 
+test_case "a pinned skill is installed from its tag" test_a_pinned_skill_is_installed_from_its_tag
+test_case "snapshot records the tag a skill was installed from" test_snapshot_records_the_tag_a_skill_was_installed_from
+test_case "snapshot keeps a pin the lock does not know" test_snapshot_keeps_a_pin_the_lock_does_not_know
 test_case "plugins built into Claude are left alone" test_plugins_built_into_claude_are_left_alone
 finish
