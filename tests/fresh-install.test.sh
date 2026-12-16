@@ -112,6 +112,35 @@ test_npm_tools_go_to_the_home_when_the_npm_prefix_is_roots() {
   assert_contains "$SANDBOX/tool-calls.log" "npm install -g --prefix $SANDBOX_HOME/.local @anthropic-ai/sandbox-runtime"
 }
 
+test_missing_language_servers_are_installed() {
+  # Arrange
+  new_repo_copy
+  give_tools npm
+  rm "$SANDBOX/bin/intelephense" "$SANDBOX/bin/typescript-language-server"
+
+  # Act
+  install_function install_language_servers
+
+  # Assert
+  assert_contains "$SANDBOX/tool-calls.log" "npm install -g --prefix $SANDBOX/npm-prefix intelephense"
+  assert_contains "$SANDBOX/tool-calls.log" "npm install -g --prefix $SANDBOX/npm-prefix typescript-language-server typescript"
+  assert_contains "$OUT" "rust-analyzer skipped: no rustup here"
+}
+
+test_a_disabled_plugin_gets_no_language_server() {
+  # Arrange
+  new_repo_copy
+  give_tools npm
+  rm "$SANDBOX/bin/intelephense"
+  printf 'php-lsp@claude-plugins-official  owner/repo  disabled\n' >"$REPO_COPY/manifests/plugins.txt"
+
+  # Act
+  install_function install_language_servers
+
+  # Assert
+  assert_no_file "$SANDBOX/tool-calls.log"
+}
+
 test_case "a pinned skill is installed from its tag" test_a_pinned_skill_is_installed_from_its_tag
 test_case "snapshot records the tag a skill was installed from" test_snapshot_records_the_tag_a_skill_was_installed_from
 test_case "snapshot keeps a pin the lock does not know" test_snapshot_keeps_a_pin_the_lock_does_not_know
@@ -119,4 +148,6 @@ test_case "plugins built into Claude are left alone" test_plugins_built_into_cla
 test_case "warnings are repeated at the end" test_warnings_are_repeated_at_the_end
 test_case "npm tools go to the npm prefix when it is writable" test_npm_tools_go_to_the_npm_prefix_when_it_is_writable
 test_case "npm tools go to the home when the npm prefix is root's" test_npm_tools_go_to_the_home_when_the_npm_prefix_is_roots
+test_case "missing language servers are installed" test_missing_language_servers_are_installed
+test_case "a disabled plugin gets no language server" test_a_disabled_plugin_gets_no_language_server
 finish

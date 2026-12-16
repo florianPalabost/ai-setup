@@ -38,7 +38,7 @@ cd ~/dev/ai-setup
 3. Installs [rtk](https://github.com/rtk-ai/rtk) if it's missing (`brew`, `winget` on Windows, otherwise its install script), which condenses the output of the Bash commands Claude prefixes with it. Its instructions come from `global/RTK.md`, so `rtk init` isn't needed. Its `PreToolUse` hook isn't installed: it rewrites commands after auto mode has reviewed them, which gets them denied
 4. Merges `global/settings.json` into `~/.claude/settings.json` (merged, not symlinked, so machine-specific hooks never end up in the repo)
 5. Symlinks the skills/commands/agents from `plugins/*/` into `~/.claude/`
-6. Adds the marketplaces and installs the plugins listed in [`manifests/plugins.txt`](manifests/plugins.txt)
+6. Adds the marketplaces and installs the plugins listed in [`manifests/plugins.txt`](manifests/plugins.txt), and the language servers the LSP ones need: `intelephense` and `typescript-language-server` with npm, `rust-analyzer` where there's `rustup`
 7. Installs the third-party skills listed in [`manifests/skills.txt`](manifests/skills.txt), from a git tag where the entry names one
 8. Sets up [herdr](https://herdr.dev) with the features you pick (see below)
 9. Lists what an earlier version of this repo installed but the current one dropped (permission rules, plugins, skills, dangling links, herdr mods, clones and key bindings), plus the herdr features you turned off, and asks before removing it. Removed skills, links and herdr files go to the backup dir, and herdr leaves a layout being removed first; `--dry-run` or a non-interactive run only lists them
@@ -95,7 +95,7 @@ On a machine with no herdr, one run installs the herdr features you pick and lea
 1. Pulls this repo (fast-forward only; skipped with a warning if the tree has local changes or has diverged), then re-runs the freshly pulled `install.sh`
 2. Updates all marketplaces and every **user-scope** plugin, disabled ones included (they stay disabled)
 3. Updates every global `npx skills` skill and pulls every vendored git skill
-4. Upgrades rtk the same way it was installed, and the factory's `srt` with npm
+4. Upgrades rtk the same way it was installed, and the factory's `srt` and the language servers with npm
 
 It updates everything installed, not only what the manifests list. Restart Claude Code afterwards if plugins changed; the script tells you.
 
