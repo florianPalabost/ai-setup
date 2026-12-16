@@ -1,4 +1,5 @@
 #!/bin/sh
 # Stands in for npx in install tests: skills are not installed, only logged to
-# $FAKE_SANDBOX/npx-calls.log.
+# $FAKE_SANDBOX/npx-calls.log. Fails if $FAKE_SANDBOX/npx-fails exists.
 echo "npx $*" >>"$FAKE_SANDBOX/npx-calls.log"
+[ ! -e "$FAKE_SANDBOX/npx-fails" ]

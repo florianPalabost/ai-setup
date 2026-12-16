@@ -295,6 +295,13 @@ remind_factory_tools() {
   warn "for the factory's sandbox, run: $FACTORY_TOOLS_COMMAND"
 }
 
+# The skill and plugin installers print enough to scroll a warning out of sight.
+repeat_warnings() {
+  [[ -s "$WARNINGS_FILE" ]] || return 0
+  log "Warnings from this run"
+  sed 's/^/    /' "$WARNINGS_FILE"
+}
+
 # settings.json is merged, not symlinked: tools like Orca write their own hooks
 # into it, and those must never end up in the repo.
 merge_settings() {
@@ -858,6 +865,7 @@ self_update() {
     return 0
   fi
   info "pulled $(git -C "$REPO_DIR" rev-list --count "$before..HEAD") commit(s), restarting install.sh"
+  rm -f "$WARNINGS_FILE"
   exec "$REPO_DIR/install.sh" "${ARGS[@]}" --pulled
 }
 
@@ -916,6 +924,7 @@ update_skills() {
 }
 
 main() {
+  WARNINGS_FILE="$(mktemp)"
   ((DRY_RUN)) && log "Dry run: nothing will be changed"
   ((UPDATE && !PULLED)) && self_update
   link_global
@@ -935,10 +944,12 @@ main() {
     install_skills vendored
   fi
   [[ -d "$BACKUP_DIR" ]] && log "Backups saved in $BACKUP_DIR"
+  repeat_warnings
   log "Done"
   ((PLUGINS_CHANGED)) && warn "plugins were updated: restart Claude Code to apply"
   remind_gh_sign_in
   remind_factory_tools
+  rm -f "$WARNINGS_FILE"
   return 0
 }
 

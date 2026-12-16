@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # What a machine that has none of this yet needs from install, and what snapshot
 # keeps so it stays installable. See tests/helpers.sh for the isolation.
+# shellcheck disable=SC2119  # install takes install.sh's options, and these tests pass none
 
 # shellcheck source=tests/helpers.sh
 source "$(dirname "${BASH_SOURCE[0]}")/helpers.sh"
@@ -66,8 +67,25 @@ test_plugins_built_into_claude_are_left_alone() {
   assert_lacks "$SANDBOX/out" "verbs@builtin"
 }
 
+test_warnings_are_repeated_at_the_end() {
+  # Arrange
+  new_repo_copy
+  printf 'skills  owner/repo  gone\n' >"$REPO_COPY/manifests/skills.txt"
+  touch "$SANDBOX/npx-fails"
+
+  # Act
+  FAKE_DISPLAY="" install
+  local code=$?
+
+  # Assert
+  assert_eq 0 "$code" "exit code"
+  sed -n '/Warnings from this run/,$p' "$OUT" >"$SANDBOX/summary"
+  assert_contains "$SANDBOX/summary" "could not install skill gone from owner/repo"
+}
+
 test_case "a pinned skill is installed from its tag" test_a_pinned_skill_is_installed_from_its_tag
 test_case "snapshot records the tag a skill was installed from" test_snapshot_records_the_tag_a_skill_was_installed_from
 test_case "snapshot keeps a pin the lock does not know" test_snapshot_keeps_a_pin_the_lock_does_not_know
 test_case "plugins built into Claude are left alone" test_plugins_built_into_claude_are_left_alone
+test_case "warnings are repeated at the end" test_warnings_are_repeated_at_the_end
 finish

@@ -43,6 +43,8 @@ cd ~/dev/ai-setup
 8. Sets up [herdr](https://herdr.dev) with the features you pick (see below)
 9. Lists what an earlier version of this repo installed but the current one dropped (permission rules, plugins, skills, dangling links, herdr mods, clones and key bindings), plus the herdr features you turned off, and asks before removing it. Removed skills, links and herdr files go to the backup dir, and herdr leaves a layout being removed first; `--dry-run` or a non-interactive run only lists them
 
+Anything that couldn't be installed is warned about and the run carries on; the warnings are listed again at the end.
+
 A plain install only adds what's missing; versions already installed are left alone (that's `--update`'s job).
 
 Requirements: `bash` (3.2 is enough), `git`, Python 3 as `python3` or `python`, `claude`, `npx` (whose `npm` also installs `srt`). The herdr step also needs `patch`, and `curl` if herdr has to be installed. Installing rtk needs `curl` where there's no `brew` (or `winget` on Windows).
