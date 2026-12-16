@@ -170,6 +170,22 @@ test_herdrs_missing_libraries_are_named_at_the_end_when_sudo_wants_a_password() 
   assert_contains "$OUT" "sudo apt install libxkbcommon0 libxkbcommon-x11-0 libvulkan1 mesa-vulkan-drivers"
 }
 
+test_a_herdr_that_crashes_on_launch_is_reported() {
+  # Arrange
+  new_repo_copy
+  mkdir -p "$HERDR"
+  touch "$HERDR/fake-launch-crashes"
+
+  # Act
+  install
+  local code=$?
+
+  # Assert
+  assert_eq 0 "$code" "exit code"
+  assert_contains "$OUT" "herdr stopped while starting: libfake.so.0: cannot open shared object file"
+  assert_lacks "$OUT" "didn't answer within"
+}
+
 test_case "a pinned skill is installed from its tag" test_a_pinned_skill_is_installed_from_its_tag
 test_case "snapshot records the tag a skill was installed from" test_snapshot_records_the_tag_a_skill_was_installed_from
 test_case "snapshot keeps a pin the lock does not know" test_snapshot_keeps_a_pin_the_lock_does_not_know
@@ -181,4 +197,5 @@ test_case "missing language servers are installed" test_missing_language_servers
 test_case "a disabled plugin gets no language server" test_a_disabled_plugin_gets_no_language_server
 test_case "herdr's missing libraries are installed" test_herdrs_missing_libraries_are_installed
 test_case "herdr's missing libraries are named at the end when sudo wants a password" test_herdrs_missing_libraries_are_named_at_the_end_when_sudo_wants_a_password
+test_case "a herdr that crashes on launch is reported" test_a_herdr_that_crashes_on_launch_is_reported
 finish

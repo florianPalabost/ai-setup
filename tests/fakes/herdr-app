@@ -13,7 +13,7 @@ each start; --version answers for the binary on disk, which may be newer.
 
 With no arguments it is a launch, logged to $HERDR_APP_HOME/fake-launches.log: a
 moment later herdr's shipped files are there and the window is open, unless
-fake-window-never-opens exists. `status` never returns while fake-status-hangs
+fake-window-never-opens exists, or it exits at once if fake-launch-crashes does. `status` never returns while fake-status-hangs
 exists, as the real one blocks while the app starts.
 """
 import json
@@ -40,6 +40,8 @@ def launch():
     home.mkdir(parents=True, exist_ok=True)
     with (home / "fake-launches.log").open("a") as log:
         log.write("launch\n")
+    if (home / "fake-launch-crashes").exists():
+        sys.exit("libfake.so.0: cannot open shared object file")
     if (home / "fake-window-never-opens").exists():
         return
     time.sleep(LAUNCH_SECONDS)
