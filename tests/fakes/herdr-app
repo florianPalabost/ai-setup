@@ -2,7 +2,8 @@
 """Stands in for herdr-app in install tests, working only on $HERDR_APP_HOME.
 
 Mirrors what the real CLI was seen doing: `status` fails with no window,
-`mod.clone` and `layout.clone` refuse an existing name, record cloned_from and
+`mod.clone` and `layout.clone` refuse an existing name, `layout.clone` also one
+with options in settings.json, and copies its source's; they record cloned_from and
 (for mods) rewrite asset paths and overlays of the mod itself, and `layout.clone` shows the clone. The window
 counts as open while $HERDR_APP_HOME/fake-window exists, and a command refuses
 while $HERDR_APP_HOME/fake-<command>-fails exists. Each `do` is logged to
@@ -78,6 +79,15 @@ def layout_clone(name, to):
     dst = home / "layouts" / f"{to}.json"
     if dst.exists():
         sys.exit(f"layout {to} already exists")
+    settings_path = home / "settings.json"
+    settings = json.loads(settings_path.read_text()) if settings_path.exists() else {}
+    options = settings.get("layouts", {})
+    if to in options:
+        print(json.dumps({"error": f'cannot clone layout: "{to}" already has layout options in settings.json.'}))
+        sys.exit(EXIT_FAILED)
+    if name in options:
+        options[to] = options[name]
+        settings_path.write_text(json.dumps(settings))
     layout = json.loads((home / "layouts" / f"{name}.json").read_text())
     dst.write_text(json.dumps({"cloned_from": {"name": name, "version": window_version()}, **layout}))
     # A clone takes its source's clicks, losing any recorded under its own name.

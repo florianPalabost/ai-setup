@@ -134,6 +134,39 @@ test_a_rebuilt_layout_keeps_the_clicks_made_on_it() {
   assert_eq "333" "$(json_get "$HERDR/layouts/.state/main-git.json" nodes.panel.size.px)" "later click"
 }
 
+test_a_rebuilt_layout_keeps_the_options_saved_for_it() {
+  # Arrange: main-git's own options, and different ones on main
+  installed_on_old_herdr
+  herdr_ships_a_new_release
+  printf '{"zoom":1.0,"layouts":{"main":{"pane_gaps":"on"},"main-git":{"pane_gaps":"off"}}}' >"$HERDR/settings.json"
+
+  # Act
+  FAKE_HERDR_VERSION="$NEW_VERSION" install --update
+
+  # Assert
+  assert_lacks "$OUT" "could not clone"
+  assert_eq "$NEW_VERSION" "$(json_get "$HERDR/layouts/main-git.json" cloned_from.version)" "main-git version"
+  assert_eq "off" "$(json_get "$HERDR/settings.json" layouts.main-git.pane_gaps)" "main-git option"
+  assert_eq "on" "$(json_get "$HERDR/settings.json" layouts.main.pane_gaps)" "main option"
+  assert_eq "1.0" "$(json_get "$HERDR/settings.json" zoom)" "other setting"
+}
+
+test_a_refused_layout_clone_keeps_the_options_and_says_why() {
+  # Arrange
+  installed_on_old_herdr
+  herdr_ships_a_new_release
+  printf '{"layouts":{"main-git":{"pane_gaps":"off"}}}' >"$HERDR/settings.json"
+  touch "$HERDR/fake-layout.clone-fails"
+
+  # Act
+  FAKE_HERDR_VERSION="$NEW_VERSION" install --update
+
+  # Assert
+  assert_contains "$OUT" "herdr could not clone main as main-git: layout.clone refused"
+  assert_file "$HERDR/layouts/main-git.json"
+  assert_eq "off" "$(json_get "$HERDR/settings.json" layouts.main-git.pane_gaps)" "main-git option"
+}
+
 test_put_back_clicks_keep_their_file_permissions() {
   # Arrange
   installed_on_old_herdr
@@ -500,6 +533,8 @@ run_all() {
   test_case "regenerated Changes code reaches the open window" test_regenerated_changes_code_reaches_the_open_window
   test_case "current Changes code does not reload the mod" test_current_changes_code_does_not_reload_the_mod
   test_case "a rebuilt layout keeps the clicks made on it" test_a_rebuilt_layout_keeps_the_clicks_made_on_it
+  test_case "a rebuilt layout keeps the options saved for it" test_a_rebuilt_layout_keeps_the_options_saved_for_it
+  test_case "a refused layout clone keeps the options and says why" test_a_refused_layout_clone_keeps_the_options_and_says_why
   test_case "put back clicks keep their file permissions" test_put_back_clicks_keep_their_file_permissions
   test_case "a rebuilt layout with no clicks does not reshow it" test_a_rebuilt_layout_with_no_clicks_does_not_reshow_it
   test_case "update leaves alone what the running herdr built" test_update_leaves_alone_what_the_running_herdr_built
