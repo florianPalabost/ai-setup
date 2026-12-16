@@ -63,7 +63,7 @@ Links there are native symlinks where Windows permits them (Developer Mode or ad
 On a machine with no herdr, one run installs the herdr features you pick and leaves their panels active:
 
 1. On Linux or WSL with neither `DISPLAY` nor `WAYLAND_DISPLAY` set, skips the whole step with one line. The rest of the setup still installs
-2. Installs herdr with [its official installer](https://herdr.dev) if `herdr-app` is missing. If that fails, it warns and carries on without it
+2. Installs the libraries herdr's window needs where they're missing (xkbcommon and a Vulkan driver, with passwordless `apt`, otherwise named at the end), then herdr with [its official installer](https://herdr.dev) if `herdr-app` is missing. If that fails, it warns and carries on without it
 3. Lists the [herdr features](GLOSSARY.md) and lets you untick the ones you don't want. Each run shows your last choice. The first time, everything is ticked but the features that install more than mods or change Claude Code's settings (Chat, Automations, Usage meter). A dry run or a run without a terminal keeps the last choice without asking
    - **Git panel**: the git and GitHub side panel, and the Graph tab it opens
    - **Factory panel**: the [`factory`](factory)'s tickets by lane, with links to the Factory tab (the full kanban) and the Run graph tab (a run as a graph of its steps)

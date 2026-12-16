@@ -1,0 +1,7 @@
+#!/bin/sh
+# Stands in for ldconfig in install tests: lists the libraries herdr opens, or
+# none if $FAKE_SANDBOX/no-herdr-libraries exists.
+[ ! -e "$FAKE_SANDBOX/no-herdr-libraries" ] || exit 0
+for library in libxkbcommon.so.0 libxkbcommon-x11.so.0 libvulkan.so.1; do
+  echo "	$library (libc6,x86-64) => /lib/$library"
+done

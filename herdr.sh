@@ -757,6 +757,29 @@ update_herdr_app() {
   fi
 }
 
+# "<library herdr opens> <apt packages>"
+HERDR_LIBRARIES=(
+  "libxkbcommon.so.0 libxkbcommon0"
+  "libxkbcommon-x11.so.0 libxkbcommon-x11-0"
+  "libvulkan.so.1 libvulkan1 mesa-vulkan-drivers"
+)
+
+# A desktop has these; a fresh WSL or server install may not.
+install_herdr_libraries() {
+  [[ "$(uname -s)" == Linux ]] || return 0
+  local known spec library packages missing=()
+  # Debian leaves /sbin off a user's PATH.
+  known="$(PATH="$PATH:/usr/sbin:/sbin" ldconfig -p 2>/dev/null)" || return 0
+  for spec in "${HERDR_LIBRARIES[@]}"; do
+    read -r library packages <<<"$spec"
+    # shellcheck disable=SC2206  # a list of package names
+    grep -qF "$library " <<<"$known" || missing+=($packages)
+  done
+  if ((${#missing[@]})); then
+    apt_install_or_remind "the herdr window" "${missing[@]}"
+  fi
+}
+
 # Make herdr-app available to the rest of the run, installing it if it's missing,
 # and on update moving it to its latest release. Returns 1 if installing fails.
 # The installer's folders may not be on this shell's PATH.
@@ -794,11 +817,8 @@ install_gh() {
     run brew install gh </dev/null || status=$?
   elif command -v winget >/dev/null 2>&1; then
     run winget install --id GitHub.cli --exact --silent --accept-package-agreements --accept-source-agreements </dev/null || status=$?
-  elif command -v apt-get >/dev/null 2>&1 && command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
-    {
-      run sudo -n apt-get update -qq &&
-        run sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install -y gh
-    } </dev/null || status=$?
+  elif apt_needs_no_password; then
+    apt_install gh || status=$?
   else
     info "gh not installed: no way to install it here without a prompt"
     return 0
@@ -923,6 +943,7 @@ install_herdr() {
     return 0
   fi
   log "Herdr ($HERDR_HOME)"
+  install_herdr_libraries
   install_herdr_app || return 0
   require_python "herdr step" || return 0
   choose_herdr_features

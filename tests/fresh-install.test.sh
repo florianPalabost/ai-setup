@@ -141,6 +141,35 @@ test_a_disabled_plugin_gets_no_language_server() {
   assert_no_file "$SANDBOX/tool-calls.log"
 }
 
+test_herdrs_missing_libraries_are_installed() {
+  # Arrange
+  new_repo_copy
+  herdr_with_window
+  give_tools apt-get sudo
+  touch "$SANDBOX/no-herdr-libraries"
+
+  # Act
+  install
+
+  # Assert
+  assert_contains "$SANDBOX/tool-calls.log" "apt-get install -y libxkbcommon0 libxkbcommon-x11-0 libvulkan1 mesa-vulkan-drivers"
+}
+
+test_herdrs_missing_libraries_are_named_at_the_end_when_sudo_wants_a_password() {
+  # Arrange
+  new_repo_copy
+  herdr_with_window
+  give_tools apt-get sudo
+  touch "$SANDBOX/no-herdr-libraries" "$SANDBOX/sudo-wants-password"
+
+  # Act
+  install
+
+  # Assert
+  assert_lacks "$SANDBOX/tool-calls.log" "apt-get install"
+  assert_contains "$OUT" "sudo apt install libxkbcommon0 libxkbcommon-x11-0 libvulkan1 mesa-vulkan-drivers"
+}
+
 test_case "a pinned skill is installed from its tag" test_a_pinned_skill_is_installed_from_its_tag
 test_case "snapshot records the tag a skill was installed from" test_snapshot_records_the_tag_a_skill_was_installed_from
 test_case "snapshot keeps a pin the lock does not know" test_snapshot_keeps_a_pin_the_lock_does_not_know
@@ -150,4 +179,6 @@ test_case "npm tools go to the npm prefix when it is writable" test_npm_tools_go
 test_case "npm tools go to the home when the npm prefix is root's" test_npm_tools_go_to_the_home_when_the_npm_prefix_is_roots
 test_case "missing language servers are installed" test_missing_language_servers_are_installed
 test_case "a disabled plugin gets no language server" test_a_disabled_plugin_gets_no_language_server
+test_case "herdr's missing libraries are installed" test_herdrs_missing_libraries_are_installed
+test_case "herdr's missing libraries are named at the end when sudo wants a password" test_herdrs_missing_libraries_are_named_at_the_end_when_sudo_wants_a_password
 finish

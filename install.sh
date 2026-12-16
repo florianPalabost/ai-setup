@@ -234,13 +234,38 @@ link_factory() {
 }
 
 SANDBOX_RUNTIME_NPM="@anthropic-ai/sandbox-runtime"
-FACTORY_TOOLS_COMMAND=""
+APT_LATER=()
 
 factory_system_tools() {
   if [[ "$(uname -s)" == "Darwin" ]]; then
     echo "rg ripgrep"
   else
     printf '%s\n' "bwrap bubblewrap" "socat socat" "rg ripgrep"
+  fi
+}
+
+apt_needs_no_password() {
+  command -v apt-get >/dev/null 2>&1 && command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null
+}
+
+apt_install() {
+  {
+    run sudo -n apt-get update -qq &&
+      run sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install -y "$@"
+  } </dev/null
+}
+
+# $1: what the packages are for, then the packages.
+apt_install_or_remind() {
+  local purpose="$1"
+  shift
+  if apt_needs_no_password; then
+    apt_install "$@" || warn "could not install $* for $purpose"
+  elif command -v apt-get >/dev/null 2>&1; then
+    APT_LATER+=("$@")
+    info "$* need a password to install: the command is printed at the end"
+  else
+    warn "install $* for $purpose"
   fi
 }
 
@@ -298,22 +323,14 @@ install_factory_tools() {
     info "bubblewrap, socat and ripgrep already installed"
   elif command -v brew >/dev/null 2>&1; then
     run brew install "${missing[@]}" </dev/null || warn "could not install ${missing[*]}"
-  elif command -v apt-get >/dev/null 2>&1 && command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
-    {
-      run sudo -n apt-get update -qq &&
-        run sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install -y "${missing[@]}"
-    } </dev/null || warn "could not install ${missing[*]}"
-  elif command -v apt-get >/dev/null 2>&1; then
-    FACTORY_TOOLS_COMMAND="sudo apt install ${missing[*]}"
-    info "${missing[*]} need a password to install: the command is printed at the end"
   else
-    warn "install ${missing[*]} for the factory's sandbox"
+    apt_install_or_remind "the factory's sandbox" "${missing[@]}"
   fi
 }
 
-remind_factory_tools() {
-  [[ -n "$FACTORY_TOOLS_COMMAND" ]] || return 0
-  warn "for the factory's sandbox, run: $FACTORY_TOOLS_COMMAND"
+remind_apt_packages() {
+  ((${#APT_LATER[@]})) || return 0
+  warn "to finish, run: sudo apt install ${APT_LATER[*]}, then ./install.sh again"
 }
 
 # "<plugin> <command> <npm packages>"
@@ -1005,7 +1022,7 @@ main() {
   log "Done"
   ((PLUGINS_CHANGED)) && warn "plugins were updated: restart Claude Code to apply"
   remind_gh_sign_in
-  remind_factory_tools
+  remind_apt_packages
   rm -f "$WARNINGS_FILE"
   return 0
 }
