@@ -862,12 +862,13 @@ self_update() {
 }
 
 # "<id> <version>" for each user-scope plugin. Skills-dir entries are skills
-# that Claude Code shows as plugins; they are updated with the skills.
+# that Claude Code shows as plugins; they are updated with the skills. Builtin
+# ones ship with Claude Code.
 user_plugin_versions() {
   claude plugin list --json | py3 -c '
 import json, sys
 for p in json.load(sys.stdin):
-    if p["scope"] == "user" and not p["id"].endswith("@skills-dir"):
+    if p["scope"] == "user" and not p["id"].endswith(("@skills-dir", "@builtin")):
         print(p["id"], p.get("version", "?"))'
 }
 

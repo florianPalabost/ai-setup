@@ -104,12 +104,13 @@ def write_manifest(path, *groups):
     for key in sorted(keys(old) - keys(entries)):
         print(f"    - {path.name}: {key}")
 
-# Plugins: user scope only. Skills-dir entries are skills, recorded below.
+# Plugins: user scope only. Skills-dir entries are skills, recorded below, and
+# builtin ones ship with Claude Code.
 marketplaces = json.loads((claude_dir / "plugins" / "known_marketplaces.json").read_text())
 plugin_rows = []
 for plugin in installed_plugins:
     pid = plugin["id"]
-    if plugin["scope"] != "user" or pid.endswith("@skills-dir") or pid in ignored:
+    if plugin["scope"] != "user" or pid.endswith(("@skills-dir", "@builtin")) or pid in ignored:
         continue
     source = marketplaces.get(pid.split("@", 1)[1], {}).get("source", {})
     if source.get("source") != "github":
