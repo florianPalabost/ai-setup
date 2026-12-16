@@ -963,9 +963,10 @@ install_herdr() {
 
   link_herdr_mods
   copy_herdr_mod_icons
-  install_herdr_keys
   sync_automations
   install_herdr_layout
+  # herdr writes keys.json on its first launch, which the layout step may be.
+  install_herdr_keys
   sync_herdr_chat
   sync_claude_usage
 }
