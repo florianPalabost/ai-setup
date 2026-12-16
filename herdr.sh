@@ -425,7 +425,7 @@ restore_backup() {
 # Build the clone $2 of the shipped mod $1, patched with herdr/patches/$3. If
 # anything fails, a clone already there stays as it was.
 build_mod_clone() {
-  local shipped="$1" clone="$2" patch="$HERDR_SRC/patches/$3" check_output
+  local shipped="$1" clone="$2" patch="$HERDR_SRC/patches/$3" check_output clone_output
   local source="$HERDR_HOME/mods/$shipped" dir="$HERDR_HOME/mods/$clone"
   if [[ ! -f "$source/main.js" ]]; then
     warn "$source/main.js not found: start herdr once, then re-run install"
@@ -441,9 +441,9 @@ build_mod_clone() {
     info "[dry-run] would apply ${patch#"$REPO_DIR"/} to $dir"
     return 0
   fi
-  if ! herdr-app do mod.clone "{\"name\":\"$shipped\",\"as\":\"$clone\"}" >/dev/null; then
+  if ! clone_output="$(herdr-app do mod.clone "{\"name\":\"$shipped\",\"as\":\"$clone\"}" 2>&1)"; then
     restore_backup "$dir"
-    warn "herdr could not clone $shipped as $clone"
+    warn "herdr could not clone $shipped as $clone: $(herdr_error "$clone_output")"
     return 1
   fi
   if ! patched_mod "$dir" "$patch" "$dir"; then
@@ -477,6 +477,64 @@ herdr_layout_rebuilt() {
   ((HERDR_LAYOUT_REBUILT))
 }
 
+# Save $1, a JSON object, as the layout's options in herdr's settings.json, or
+# remove them if it's empty. Prints the ones it replaces, if any.
+swap_layout_options() {
+  py3 - "$HERDR_HOME/settings.json" "$HERDR_LAYOUT" "$1" "$BACKUP_DIR" <<'PY'
+import json, shutil, sys
+from pathlib import Path
+
+path, layout, wanted, backup_dir = Path(sys.argv[1]), sys.argv[2], sys.argv[3], Path(sys.argv[4])
+settings = json.loads(path.read_text()) if path.exists() else {}
+layouts = settings.get("layouts") or {}
+replaced = layouts.pop(layout, None)
+if wanted:
+    layouts[layout] = json.loads(wanted)
+if replaced is None and not wanted:
+    sys.exit(0)
+if path.exists():
+    kept = backup_dir / "herdr-settings.json"
+    if not kept.exists():
+        backup_dir.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(path, kept)
+settings["layouts"] = layouts
+path.write_text(json.dumps(settings, indent=2, ensure_ascii=False) + "\n")
+if replaced is not None:
+    print(json.dumps(replaced))
+PY
+}
+
+# The reason in $1, what a failed `herdr-app do` printed: the error of its JSON
+# answer, or the text as it is.
+herdr_error() {
+  py3 - "$1" <<'PY'
+import json, sys
+
+try:
+    print(json.loads(sys.argv[1])["error"])
+except (ValueError, KeyError, TypeError):
+    print(sys.argv[1])
+PY
+}
+
+# herdr refuses to clone to a name with saved options, and main-git gets main's
+# when it's first cloned, or its own from Settings > Look.
+clone_shipped_layout() {
+  local options output code=0
+  if ! options="$(swap_layout_options "")"; then
+    warn "could not read $HERDR_HOME/settings.json"
+    return 1
+  fi
+  output="$(herdr-app do layout.clone "$1" 2>&1)" || code=$?
+  if [[ -n "$options" ]] && ! swap_layout_options "$options" >/dev/null; then
+    warn "could not put back $HERDR_LAYOUT's options: they are in $BACKUP_DIR/herdr-settings.json"
+  fi
+  if ((code != 0)); then
+    warn "herdr could not clone $HERDR_LAYOUT_SHIPPED as $HERDR_LAYOUT: $(herdr_error "$output")"
+  fi
+  return "$code"
+}
+
 build_layout() {
   local shipped="$HERDR_HOME/layouts/$HERDR_LAYOUT_SHIPPED.json" file="$HERDR_HOME/layouts/$HERDR_LAYOUT.json" before
   local clicks="$HERDR_HOME/layouts/.state/$HERDR_LAYOUT.json" saved_clicks=""
@@ -500,10 +558,9 @@ build_layout() {
     saved_clicks="$(mktemp)"
     cp -p "$clicks" "$saved_clicks"
   fi
-  if ! herdr-app do layout.clone "$args" >/dev/null; then
+  if ! clone_shipped_layout "$args"; then
     restore_backup "$file"
     rm -f "$saved_clicks"
-    warn "herdr could not clone $HERDR_LAYOUT_SHIPPED as $HERDR_LAYOUT"
     return 1
   fi
   if [[ -n "$saved_clicks" ]]; then
