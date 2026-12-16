@@ -8,7 +8,7 @@
 # installed but the current one dropped are listed, and removed only after you confirm.
 #
 # --update also pulls this repo, then moves every user-scope plugin,
-# marketplace and third-party skill, rtk, srt and herdr to its latest upstream
+# marketplace and third-party skill, rtk, srt, the language servers and herdr to its latest upstream
 # version. Tools already on their latest release aren't reinstalled.
 #
 # Where there's a display, it also installs herdr and the herdr features you pick
@@ -314,6 +314,41 @@ install_factory_tools() {
 remind_factory_tools() {
   [[ -n "$FACTORY_TOOLS_COMMAND" ]] || return 0
   warn "for the factory's sandbox, run: $FACTORY_TOOLS_COMMAND"
+}
+
+# "<plugin> <command> <npm packages>"
+NPM_LANGUAGE_SERVERS=(
+  "php-lsp@claude-plugins-official intelephense intelephense"
+  "typescript-lsp@claude-plugins-official typescript-language-server typescript-language-server typescript"
+)
+RUST_LSP_PLUGIN="rust-analyzer-lsp@claude-plugins-official"
+
+plugin_enabled_in_manifest() {
+  manifest_lines "$REPO_DIR/manifests/plugins.txt" |
+    awk -v plugin="$1" '$1 == plugin && $3 != "disabled" { found = 1 } END { exit !found }'
+}
+
+# Claude Code's LSP plugins only hold configuration: the servers are installed apart.
+install_language_servers() {
+  log "Language servers"
+  local spec plugin tool packages
+  for spec in "${NPM_LANGUAGE_SERVERS[@]}"; do
+    read -r plugin tool packages <<<"$spec"
+    if plugin_enabled_in_manifest "$plugin"; then
+      # shellcheck disable=SC2086  # a list of package names
+      install_npm_tool "$tool" $packages
+    fi
+  done
+
+  plugin_enabled_in_manifest "$RUST_LSP_PLUGIN" || return 0
+  # rustup puts a rust-analyzer on PATH that fails until the component is added.
+  if rust-analyzer --version >/dev/null 2>&1; then
+    info "rust-analyzer already installed"
+  elif command -v rustup >/dev/null 2>&1; then
+    run rustup component add rust-analyzer </dev/null || warn "could not install rust-analyzer"
+  else
+    info "rust-analyzer skipped: no rustup here"
+  fi
 }
 
 # The skill and plugin installers print enough to scroll a warning out of sight.
@@ -955,6 +990,7 @@ main() {
   merge_settings
   link_own_plugins
   install_plugins
+  install_language_servers
   install_skills
   install_herdr
   prune_stale

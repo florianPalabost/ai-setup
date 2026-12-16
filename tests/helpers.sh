@@ -20,7 +20,7 @@ system_tools() {
   SYSTEM_TOOLS="$(mktemp -d)"
   for src in /usr/bin/* /bin/*; do
     case "${src##*/}" in
-      herdr-app | herdr-core | hc | gh | curl | wget | npm | npx | sudo | apt | apt-get | brew | winget | powershell | pwsh) ;;
+      herdr-app | herdr-core | hc | gh | curl | wget | npm | npx | rustup | rust-analyzer | sudo | apt | apt-get | brew | winget | powershell | pwsh) ;;
       *) tools+=("$src") ;;
     esac
   done
@@ -40,7 +40,7 @@ new_sandbox() {
 
 tools_installed() {
   local tool
-  for tool in srt bwrap socat rg; do
+  for tool in srt bwrap socat rg intelephense typescript-language-server; do
     printf '#!/bin/sh\n' >"$SANDBOX/bin/$tool"
     chmod +x "$SANDBOX/bin/$tool"
   done
