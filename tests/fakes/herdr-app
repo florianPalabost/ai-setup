@@ -50,6 +50,8 @@ def launch():
     shutil.copytree(shipped / "layouts", home / "layouts", dirs_exist_ok=True)
     if not (home / "shared.json").exists():
         show("main")
+    if (home / "fake-launch-writes-keys").exists():
+        (home / "keys.json").write_text(json.dumps({"global": {}}))
     (home / "update-notes.json").write_text(json.dumps({"last_run": binary_version, "presented": []}))
     (home / "fake-window").touch()
 
