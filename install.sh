@@ -244,30 +244,51 @@ factory_system_tools() {
   fi
 }
 
-# The version of srt npm installed globally, empty if npm didn't install it.
-srt_installed_version() {
-  npm ls -g --depth=0 --parseable --long "$SANDBOX_RUNTIME_NPM" 2>/dev/null | sed -n 's/.*@\([^@]*\)$/\1/p'
+# npm's global prefix, or ~/.local when it belongs to root, as with a Node from apt.
+npm_install_prefix() {
+  local prefix dir
+  prefix="$(npm prefix -g)"
+  for dir in lib/node_modules lib bin; do
+    if [[ -e "$prefix/$dir" && ! -w "$prefix/$dir" ]]; then
+      printf '%s\n' "$HOME/.local"
+      return 0
+    fi
+  done
+  printf '%s\n' "$prefix"
 }
 
-# Whether npm's global srt is the latest release. False when either can't be told.
-srt_is_latest() {
+# The version of package $1 npm installed globally, empty if npm didn't install it.
+npm_installed_version() {
+  npm ls -g --prefix "$(npm_install_prefix)" --depth=0 --parseable --long "$1" 2>/dev/null | sed -n 's/.*@\([^@]*\)$/\1/p'
+}
+
+# Whether npm's global $1 is the latest release. False when either can't be told.
+npm_is_latest() {
   local installed latest
   command -v npm >/dev/null 2>&1 || return 1
-  installed="$(srt_installed_version)"
-  latest="$(npm view "$SANDBOX_RUNTIME_NPM" version 2>/dev/null)"
+  installed="$(npm_installed_version "$1")"
+  latest="$(npm view "$1" version 2>/dev/null)"
   [[ -n "$installed" && "$installed" == "$latest" ]]
+}
+
+# $1: the command, then the npm packages that bring it, its own first.
+install_npm_tool() {
+  local tool="$1" package="$2"
+  shift
+  if [[ -n "$(linux_command "$tool")" ]] && ((!UPDATE)); then
+    info "$tool already installed"
+  elif [[ -n "$(linux_command "$tool")" ]] && npm_is_latest "$package"; then
+    info "$tool $(npm_installed_version "$package") is the latest"
+  elif require npm "$tool"; then
+    run npm install -g --prefix "$(npm_install_prefix)" "$@" </dev/null || warn "could not install $*"
+  fi
 }
 
 install_factory_tools() {
   is_windows && return 0
   log "Factory sandbox tools"
-  if [[ -n "$(linux_command srt)" ]] && ((!UPDATE)); then
-    info "srt already installed"
-  elif [[ -n "$(linux_command srt)" ]] && srt_is_latest; then
-    info "srt $(srt_installed_version) is the latest"
-  elif require npm "srt (the factory's sandbox runtime)"; then
-    run npm install -g "$SANDBOX_RUNTIME_NPM" </dev/null || warn "could not install $SANDBOX_RUNTIME_NPM"
-  fi
+  PATH="$PATH:$HOME/.local/bin"
+  install_npm_tool srt "$SANDBOX_RUNTIME_NPM"
 
   local tool package missing=()
   while read -r tool package; do

@@ -1,0 +1,7 @@
+#!/bin/sh
+# Stands in for npm in install tests: logs installs and installs nothing.
+# Its global prefix is $FAKE_SANDBOX/npm-prefix.
+case "$*" in
+  "prefix -g") echo "$FAKE_SANDBOX/npm-prefix" ;;
+  install*) echo "npm $*" >>"$FAKE_SANDBOX/tool-calls.log" ;;
+esac
