@@ -39,7 +39,7 @@ cd ~/dev/ai-setup
 4. Merges `global/settings.json` into `~/.claude/settings.json` (merged, not symlinked, so machine-specific hooks never end up in the repo)
 5. Symlinks the skills/commands/agents from `plugins/*/` into `~/.claude/`
 6. Adds the marketplaces and installs the plugins listed in [`manifests/plugins.txt`](manifests/plugins.txt)
-7. Installs the third-party skills listed in [`manifests/skills.txt`](manifests/skills.txt)
+7. Installs the third-party skills listed in [`manifests/skills.txt`](manifests/skills.txt), from a git tag where the entry names one
 8. Sets up [herdr](https://herdr.dev) with the features you pick (see below)
 9. Lists what an earlier version of this repo installed but the current one dropped (permission rules, plugins, skills, dangling links, herdr mods, clones and key bindings), plus the herdr features you turned off, and asks before removing it. Removed skills, links and herdr files go to the backup dir, and herdr leaves a layout being removed first; `--dry-run` or a non-interactive run only lists them
 
@@ -122,7 +122,7 @@ git diff manifests/     # review, update the "What I use" tables below, commit
 | Installed on the machine | Read from | Written to |
 | --- | --- | --- |
 | User-scope plugins and their enabled/disabled state | `claude plugin list --json` + `~/.claude/plugins/known_marketplaces.json` | `plugins.txt` |
-| `npx skills` skills | `~/.agents/.skill-lock.json` | `skills.txt` (`skills` lines) |
+| `npx skills` skills | `~/.agents/.skill-lock.json`, + the tag the skill was installed from, or the one the manifest already pins it to | `skills.txt` (`skills` lines) |
 | Vendored git skills | symlinks in `~/.claude/skills` into the vendor dir (for a skill mirror, the checkout its `.source` names), then `git remote` + path, + the link name if it renames the skill. A repo whose links are exactly the skills its plugin ships collapses into one line | `skills.txt` (`git` or `plugin-skills` lines) |
 | Own skills | symlinks in `~/.claude/skills` into this repo | skipped, already in the repo |
 | Anything else in `~/.claude/skills` | | not written; warned as "unknown source" |
@@ -172,7 +172,7 @@ GLOSSARY.md, docs/adr/            vocabulary and design decisions
 | `visual-explainer` (+ `/diff-review`, `/plan-review`, `/project-recap`…) | [nicobailon/visual-explainer](https://github.com/nicobailon/visual-explainer) |
 | `grill-me`, `grill-with-docs`, `to-spec`, `to-tickets`, `implement`, `tdd`, `matt-code-review`, `retro`, `ask-matt`… | [mattpocock/skills](https://github.com/mattpocock/skills) |
 
-mattpocock/skills is my main workflow; run `/ask-matt` to pick the right skill. It's vendored rather than installed as a plugin, so its skills have no `mattpocock-skills:` prefix. The skills its plugin no longer ships (`to-prd`, `to-issues`, `qa`, `review`, the `writing-*` ones…) are installed with `npx skills` instead. Its `code-review` is installed as `matt-code-review` so it doesn't clash with the built-in `/code-review`.
+mattpocock/skills is my main workflow; run `/ask-matt` to pick the right skill. It's vendored rather than installed as a plugin, so its skills have no `mattpocock-skills:` prefix. The skills its plugin no longer ships (`to-prd`, `to-issues`, `qa`, `review`, the `writing-*` ones…) are installed with `npx skills` instead. The ones its repo has since deleted are pinned to the last release that had them (`v1.0.1` or `v1.3.1`), and stay at that version on `--update`. Its `code-review` is installed as `matt-code-review` so it doesn't clash with the built-in `/code-review`.
 
 ### Per-project tooling (not installed globally)
 

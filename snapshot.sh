@@ -124,8 +124,21 @@ plugin_rows.sort()
 # the link wins and those entries are left out.
 lock = json.loads(skill_lock.read_text())["skills"] if skill_lock.exists() else {}
 vendored_names = {name for name, _, _ in vendored}
+# The lock only has a ref for skills installed with one, so a pin written in the
+# manifest since is kept.
+skills_manifest = repo_dir / "manifests" / "skills.txt"
+pins = {}
+for line in skills_manifest.read_text().splitlines():
+    fields = line.split("#")[0].split()
+    if len(fields) > 3 and fields[0] == "skills":
+        pins[fields[1], fields[2]] = fields[3]
+
+def npx_row(source, name, entry):
+    ref = entry.get("ref") or pins.get((source, name))
+    return ["skills", source, name] + ([ref] if ref else [])
+
 npx_rows = sorted(
-    ["skills", entry["source"], name]
+    npx_row(entry["source"], name, entry)
     for name, entry in lock.items()
     if name not in ignored | vendored_names and entry.get("sourceType") in ("github", "well-known")
 )
@@ -161,7 +174,7 @@ for skill in sorted((claude_dir / "skills").iterdir()):
     warn(f"skills/{skill.name}: unknown source, not recorded (add it to manifests/ignore.txt to silence)")
 
 write_manifest(repo_dir / "manifests" / "plugins.txt", plugin_rows)
-write_manifest(repo_dir / "manifests" / "skills.txt", npx_rows, git_rows, plugin_skill_rows)
+write_manifest(skills_manifest, npx_rows, git_rows, plugin_skill_rows)
 PY
 
 log "Done: review with 'git diff manifests/', then update the README tables"
