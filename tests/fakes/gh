@@ -1,9 +1,11 @@
 #!/bin/sh
-# Stands in for gh in install tests: signed in unless $FAKE_SANDBOX/gh-signed-out exists.
+# Stands in for gh in install tests: signed in unless $FAKE_SANDBOX/gh-signed-out exists,
+# and recent enough unless gh-outdated does.
 # Like the real gh, any call records a device id in its state folder.
 state="${XDG_STATE_HOME:-$HOME/.local/state}/gh"
 mkdir -p "$state" && : >"$state/device-id"
 case "$*" in
   "auth status") [ ! -e "$FAKE_SANDBOX/gh-signed-out" ] ;;
+  "label --help") [ ! -e "$FAKE_SANDBOX/gh-outdated" ] ;;
   *) exit 1 ;;
 esac

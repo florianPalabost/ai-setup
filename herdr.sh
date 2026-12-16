@@ -808,16 +808,55 @@ install_herdr_app() {
   return 1
 }
 
+GH_APT_URL="https://cli.github.com/packages"
+GH_APT_KEYRING="/etc/apt/keyrings/githubcli-archive-keyring.gpg"
+GH_APT_LIST="/etc/apt/sources.list.d/github-cli.list"
+
+# Whether gh has the `label` command `factory init` uses. Ubuntu 22.04's doesn't.
+gh_is_recent() {
+  local state code=0
+  state="$(mktemp -d)"
+  XDG_STATE_HOME="$state" gh label --help >/dev/null 2>&1 || code=$?
+  rm -rf "$state"
+  return "$code"
+}
+
+# GitHub's own apt repository, as Ubuntu 22.04's gh dates from 2022.
+add_gh_apt_repository() {
+  if ((DRY_RUN)); then
+    info "[dry-run] would add $GH_APT_URL to apt"
+    return 0
+  fi
+  require curl "GitHub's apt repository" || return 1
+  local dir status=0
+  dir="$(mktemp -d)"
+  printf 'deb [arch=%s signed-by=%s] %s stable main\n' "$(dpkg --print-architecture)" "$GH_APT_KEYRING" "$GH_APT_URL" >"$dir/list"
+  {
+    curl -fsSL -o "$dir/keyring" "$GH_APT_URL/${GH_APT_KEYRING##*/}" &&
+      sudo -n install -D -m 644 "$dir/keyring" "$GH_APT_KEYRING" &&
+      sudo -n install -D -m 644 "$dir/list" "$GH_APT_LIST"
+  } </dev/null || status=$?
+  rm -rf "$dir"
+  return "$status"
+}
+
 # Install gh with the first tool that can do it without a prompt. A machine with
 # none still gets the panel: its PR sections say how to fix it.
 install_gh() {
-  command -v gh >/dev/null 2>&1 && return 0
+  if command -v gh >/dev/null 2>&1; then
+    gh_is_recent && return 0
+    if ! apt_needs_no_password; then
+      warn "this gh is too old for \`factory init\`: install a newer one from https://cli.github.com"
+      return 0
+    fi
+  fi
   local status=0
   if command -v brew >/dev/null 2>&1; then
     run brew install gh </dev/null || status=$?
   elif command -v winget >/dev/null 2>&1; then
     run winget install --id GitHub.cli --exact --silent --accept-package-agreements --accept-source-agreements </dev/null || status=$?
   elif apt_needs_no_password; then
+    add_gh_apt_repository || warn "could not add GitHub's apt repository: installing the distribution's gh"
     apt_install gh || status=$?
   else
     info "gh not installed: no way to install it here without a prompt"

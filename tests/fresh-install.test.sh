@@ -199,6 +199,37 @@ test_keys_herdr_writes_on_first_launch_are_bound_in_the_same_run() {
   assert_contains "$HERDR/keys.json" "mod.open:quick-open"
 }
 
+test_an_outdated_gh_is_replaced_from_githubs_repository() {
+  # Arrange
+  new_repo_copy
+  herdr_with_window
+  give_tools apt-get sudo
+  printf '#!/bin/sh\necho amd64\n' >"$SANDBOX/bin/dpkg"
+  chmod +x "$SANDBOX/bin/dpkg"
+  touch "$SANDBOX/gh-outdated"
+
+  # Act
+  install
+
+  # Assert
+  assert_contains "$SANDBOX/tool-calls.log" "https://cli.github.com/packages/githubcli-archive-keyring.gpg"
+  assert_contains "$SANDBOX/tool-calls.log" "/etc/apt/sources.list.d/github-cli.list"
+  assert_contains "$SANDBOX/tool-calls.log" "apt-get install -y gh"
+}
+
+test_an_outdated_gh_is_reported_when_it_cannot_be_replaced() {
+  # Arrange
+  new_repo_copy
+  herdr_with_window
+  touch "$SANDBOX/gh-outdated"
+
+  # Act
+  install
+
+  # Assert
+  assert_contains "$OUT" "this gh is too old"
+}
+
 test_case "a pinned skill is installed from its tag" test_a_pinned_skill_is_installed_from_its_tag
 test_case "snapshot records the tag a skill was installed from" test_snapshot_records_the_tag_a_skill_was_installed_from
 test_case "snapshot keeps a pin the lock does not know" test_snapshot_keeps_a_pin_the_lock_does_not_know
@@ -212,4 +243,6 @@ test_case "herdr's missing libraries are installed" test_herdrs_missing_librarie
 test_case "herdr's missing libraries are named at the end when sudo wants a password" test_herdrs_missing_libraries_are_named_at_the_end_when_sudo_wants_a_password
 test_case "a herdr that crashes on launch is reported" test_a_herdr_that_crashes_on_launch_is_reported
 test_case "keys herdr writes on first launch are bound in the same run" test_keys_herdr_writes_on_first_launch_are_bound_in_the_same_run
+test_case "an outdated gh is replaced from GitHub's repository" test_an_outdated_gh_is_replaced_from_githubs_repository
+test_case "an outdated gh is reported when it cannot be replaced" test_an_outdated_gh_is_reported_when_it_cannot_be_replaced
 finish
