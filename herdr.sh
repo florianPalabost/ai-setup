@@ -860,7 +860,7 @@ herdr_status() {
 # Make sure a window is answering, starting one unless one is already there but
 # slow. Returns 1 if none answers in time. Starts nothing on a dry run.
 herdr_window_ready() {
-  local code=0 window_log="" deadline
+  local code=0 window_log="" deadline window_pid=""
   herdr_status || code=$?
   if ((code == 0)); then
     return 0
@@ -873,9 +873,18 @@ herdr_window_ready() {
     window_log="$(mktemp)"
     info "starting herdr"
     nohup herdr-app >"$window_log" 2>&1 </dev/null &
+    window_pid=$!
   fi
   deadline=$((SECONDS + HERDR_WINDOW_WAIT_SECS))
   until herdr_status; do
+    if [[ -n "$window_pid" ]] && ! kill -0 "$window_pid" 2>/dev/null; then
+      if ! wait "$window_pid"; then
+        warn "herdr stopped while starting: $(tail -n 1 "$window_log")"
+        warn "its output is in $window_log"
+        return 1
+      fi
+      window_pid=""
+    fi
     if ((SECONDS >= deadline)); then
       warn "herdr didn't answer within ${HERDR_WINDOW_WAIT_SECS}s: open it and re-run install to finish the herdr panels"
       if [[ -n "$window_log" ]]; then
