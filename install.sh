@@ -269,10 +269,20 @@ apt_install_or_remind() {
   fi
 }
 
+# Any npm call writes a log to its cache, and a dry run leaves the home alone.
+npm_query() {
+  ((DRY_RUN)) || { npm "$@"; return; }
+  local cache code=0
+  cache="$(mktemp -d)"
+  npm_config_cache="$cache" npm "$@" || code=$?
+  rm -rf "$cache"
+  return "$code"
+}
+
 # npm's global prefix, or ~/.local when it belongs to root, as with a Node from apt.
 npm_install_prefix() {
   local prefix dir
-  prefix="$(npm prefix -g)"
+  prefix="$(npm_query prefix -g)"
   for dir in lib/node_modules lib bin; do
     if [[ -e "$prefix/$dir" && ! -w "$prefix/$dir" ]]; then
       printf '%s\n' "$HOME/.local"
@@ -284,7 +294,7 @@ npm_install_prefix() {
 
 # The version of package $1 npm installed globally, empty if npm didn't install it.
 npm_installed_version() {
-  npm ls -g --prefix "$(npm_install_prefix)" --depth=0 --parseable --long "$1" 2>/dev/null | sed -n 's/.*@\([^@]*\)$/\1/p'
+  npm_query ls -g --prefix "$(npm_install_prefix)" --depth=0 --parseable --long "$1" 2>/dev/null | sed -n 's/.*@\([^@]*\)$/\1/p'
 }
 
 # Whether npm's global $1 is the latest release. False when either can't be told.
@@ -292,7 +302,7 @@ npm_is_latest() {
   local installed latest
   command -v npm >/dev/null 2>&1 || return 1
   installed="$(npm_installed_version "$1")"
-  latest="$(npm view "$1" version 2>/dev/null)"
+  latest="$(npm_query view "$1" version 2>/dev/null)"
   [[ -n "$installed" && "$installed" == "$latest" ]]
 }
 
@@ -345,6 +355,15 @@ plugin_enabled_in_manifest() {
     awk -v plugin="$1" '$1 == plugin && $3 != "disabled" { found = 1 } END { exit !found }'
 }
 
+# rustup puts a rust-analyzer on PATH that fails until the component is added, and
+# that creates rustup's home if there's none.
+rust_analyzer_works() {
+  if command -v rustup >/dev/null 2>&1 && [[ ! -d "${RUSTUP_HOME:-$HOME/.rustup}" ]]; then
+    return 1
+  fi
+  rust-analyzer --version >/dev/null 2>&1
+}
+
 # Claude Code's LSP plugins only hold configuration: the servers are installed apart.
 install_language_servers() {
   log "Language servers"
@@ -358,8 +377,7 @@ install_language_servers() {
   done
 
   plugin_enabled_in_manifest "$RUST_LSP_PLUGIN" || return 0
-  # rustup puts a rust-analyzer on PATH that fails until the component is added.
-  if rust-analyzer --version >/dev/null 2>&1; then
+  if rust_analyzer_works; then
     info "rust-analyzer already installed"
   elif command -v rustup >/dev/null 2>&1; then
     run rustup component add rust-analyzer </dev/null || warn "could not install rust-analyzer"

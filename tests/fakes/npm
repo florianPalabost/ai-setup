@@ -1,6 +1,8 @@
 #!/bin/sh
 # Stands in for npm in install tests: logs installs and installs nothing.
-# Its global prefix is $FAKE_SANDBOX/npm-prefix.
+# Its global prefix is $FAKE_SANDBOX/npm-prefix. Like the real npm, any call
+# writes to its cache.
+mkdir -p "${npm_config_cache:-$HOME/.npm}/_logs"
 case "$*" in
   "prefix -g") echo "$FAKE_SANDBOX/npm-prefix" ;;
   install*) echo "npm $*" >>"$FAKE_SANDBOX/tool-calls.log" ;;

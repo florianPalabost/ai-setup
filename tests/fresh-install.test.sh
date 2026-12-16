@@ -127,6 +127,24 @@ test_missing_language_servers_are_installed() {
   assert_contains "$OUT" "rust-analyzer skipped: no rustup here"
 }
 
+test_dry_run_looks_for_language_servers_without_writing_to_the_home() {
+  # Arrange
+  new_repo_copy
+  give_tools npm
+  rm "$SANDBOX/bin/intelephense"
+  # shellcheck disable=SC2016  # the fake expands $HOME when it runs
+  printf '#!/bin/sh\nmkdir -p "$HOME/.rustup"\nexit 1\n' | tee "$SANDBOX/bin/rustup" >"$SANDBOX/bin/rust-analyzer"
+  chmod +x "$SANDBOX/bin/rustup" "$SANDBOX/bin/rust-analyzer"
+
+  # Act
+  install_function_dry_run install_language_servers
+
+  # Assert
+  assert_contains "$OUT" "[dry-run] npm install -g --prefix $SANDBOX/npm-prefix intelephense"
+  assert_contains "$OUT" "[dry-run] rustup component add rust-analyzer"
+  assert_eq "." "$(tree_state)" "home"
+}
+
 test_a_disabled_plugin_gets_no_language_server() {
   # Arrange
   new_repo_copy
@@ -238,6 +256,7 @@ test_case "warnings are repeated at the end" test_warnings_are_repeated_at_the_e
 test_case "npm tools go to the npm prefix when it is writable" test_npm_tools_go_to_the_npm_prefix_when_it_is_writable
 test_case "npm tools go to the home when the npm prefix is root's" test_npm_tools_go_to_the_home_when_the_npm_prefix_is_roots
 test_case "missing language servers are installed" test_missing_language_servers_are_installed
+test_case "a dry run looks for language servers without writing to the home" test_dry_run_looks_for_language_servers_without_writing_to_the_home
 test_case "a disabled plugin gets no language server" test_a_disabled_plugin_gets_no_language_server
 test_case "herdr's missing libraries are installed" test_herdrs_missing_libraries_are_installed
 test_case "herdr's missing libraries are named at the end when sudo wants a password" test_herdrs_missing_libraries_are_named_at_the_end_when_sudo_wants_a_password
