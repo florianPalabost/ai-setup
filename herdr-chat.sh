@@ -8,6 +8,9 @@ HERDR_CHAT_KEYS="$HERDR_SRC/chat/keys.json"
 # installer copies herdr's agents and menu into them. "<mod> <file> <patch in herdr/patches/>"
 HERDR_CHAT_PATCHES=("chat-agents agents-base.js chat-agents.patch" "chat-menu menu-base.js chat-menu.patch" "chat-menu menu-base.js chat-menu-clipboard.patch")
 
+HERDR_CHAT_BLOCK_BEGIN="<!-- herdr-chat:subagents begin -->"
+HERDR_CHAT_BLOCK_END="<!-- herdr-chat:subagents end -->"
+
 herdr_chat_installed() {
   [[ -f "$HERDR_CHAT_DIR/current/install/app.sh" ]]
 }
@@ -27,6 +30,26 @@ run_herdr_chat_installer() {
   fi
   rm -f "$script"
   return "$status"
+}
+
+# herdr-chat's installer appends its sub-agents note to ~/.claude/CLAUDE.md, which is
+# global/CLAUDE.md here. The note is global/HERDR.md, loaded only inside herdr, so
+# the block goes again (and a blank line left before it).
+strip_herdr_chat_block() {
+  local file="$CLAUDE_DIR/CLAUDE.md" stripped
+  ((DRY_RUN)) && return 0
+  [[ -f "$file" ]] && grep -qF "$HERDR_CHAT_BLOCK_BEGIN" "$file" || return 0
+  stripped="$(mktemp)"
+  awk -v begin="$HERDR_CHAT_BLOCK_BEGIN" -v end="$HERDR_CHAT_BLOCK_END" '
+    $0 == begin { skipping = 1; next }
+    skipping && $0 == end { skipping = 0; next }
+    skipping { next }
+    { lines[++n] = $0 }
+    END { while (n > 0 && lines[n] == "") n--; for (i = 1; i <= n; i++) print lines[i] }
+  ' "$file" >"$stripped"
+  cat "$stripped" >"$file"
+  rm -f "$stripped"
+  info "took herdr-chat's sub-agents note out of $file: global/HERDR.md carries it"
 }
 
 # herdr-chat writes its keys into Herdr's keys.json only when its installer runs,
@@ -57,6 +80,7 @@ install_herdr_chat() {
     return 0
   fi
   run_herdr_chat_installer || warn "could not install herdr-chat (see above)"
+  strip_herdr_chat_block
 }
 
 patch_herdr_chat_mods() {
