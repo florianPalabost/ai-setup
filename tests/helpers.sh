@@ -68,7 +68,7 @@ herdr_not_installed() {
 new_repo_copy() {
   REPO_COPY="$SANDBOX/repo"
   mkdir -p "$REPO_COPY"
-  cp -R "$REPO/install.sh" "$REPO/snapshot.sh" "$REPO/lib.sh" "$REPO/herdr.sh" "$REPO/herdr-features.sh" "$REPO/herdr-automations.sh" "$REPO/herdr-chat.sh" "$REPO/herdr-usage.sh" "$REPO/herdr" \
+  cp -R "$REPO/install.sh" "$REPO/snapshot.sh" "$REPO/lib.sh" "$REPO/agent-app.sh" "$REPO/herdr.sh" "$REPO/herdr-features.sh" "$REPO/herdr-automations.sh" "$REPO/herdr-chat.sh" "$REPO/herdr-usage.sh" "$REPO/herdr" \
     "$REPO/global" "$REPO/plugins" "$REPO/manifests" "$REPO/.gitignore" "$REPO_COPY/"
   rm -f "$REPO_COPY/herdr/mods/git/changes.js"
   "$REAL_GIT" -C "$REPO_COPY" init --quiet
@@ -100,6 +100,38 @@ in_sandbox() {
 install() {
   OUT="$SANDBOX/out"
   in_sandbox bash "$REPO_COPY/install.sh" "$@" </dev/null >"$OUT" 2>&1
+}
+
+# Runs install on a terminal, leaving its output in $OUT. Takes prompt/reply
+# pairs: when a prompt's text shows up, its reply is typed once, then Enter.
+install_on_a_terminal() {
+  OUT="$SANDBOX/out"
+  in_sandbox python3 -c '
+import os, pty, select, sys, time
+
+TIMEOUT_SECONDS = 120
+
+command, pairs = sys.argv[1:3], sys.argv[3:]
+pending = [(pairs[i].encode(), pairs[i + 1].encode()) for i in range(0, len(pairs), 2)]
+pid, terminal = pty.fork()
+if pid == 0:
+    os.execvp(command[0], command)
+seen, deadline = b"", time.time() + TIMEOUT_SECONDS
+while time.time() < deadline:
+    if select.select([terminal], [], [], 1)[0]:
+        try:
+            chunk = os.read(terminal, 4096)
+        except OSError:
+            break
+        if not chunk:
+            break
+        seen += chunk
+        for pair in [p for p in pending if p[0] in seen]:
+            os.write(terminal, pair[1] + b"\n")
+            pending.remove(pair)
+sys.stdout.write(seen.decode(errors="replace"))
+sys.exit(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]))
+' bash "$REPO_COPY/install.sh" "$@" </dev/null >"$OUT" 2>&1
 }
 
 # Runs one function of the install in the repo copy, leaving its output in $OUT.

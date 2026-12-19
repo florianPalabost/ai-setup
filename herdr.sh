@@ -1043,6 +1043,10 @@ gh_signed_in() {
 # built, then show the layout. Stays on the current layout if a piece can't be
 # built and has no earlier build; a piece with an earlier build keeps it.
 install_herdr() {
+  if ! agent_app_is herdr; then
+    log "Herdr: skipped, $AGENT_APP is the chosen app (--app herdr to switch)"
+    return 0
+  fi
   if herdr_has_no_display; then
     log "Herdr: skipped, no DISPLAY or WAYLAND_DISPLAY"
     return 0

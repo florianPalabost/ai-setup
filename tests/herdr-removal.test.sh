@@ -20,35 +20,7 @@ herdr_with_prototypes() {
 }
 
 install_answering() {
-  OUT="$SANDBOX/out"
-  in_sandbox python3 -c '
-import os, pty, select, sys, time
-
-TIMEOUT_SECONDS = 120
-
-reply, command = sys.argv[1], sys.argv[2:]
-pid, terminal = pty.fork()
-if pid == 0:
-    os.execvp(command[0], command)
-seen, answered, features_answered, deadline = b"", False, False, time.time() + TIMEOUT_SECONDS
-while time.time() < deadline:
-    if select.select([terminal], [], [], 1)[0]:
-        try:
-            chunk = os.read(terminal, 4096)
-        except OSError:
-            break
-        if not chunk:
-            break
-        seen += chunk
-        if not features_answered and b"Numbers to tick or untick" in seen:
-            os.write(terminal, b"\n")
-            features_answered = True
-        if not answered and b"Remove these?" in seen:
-            os.write(terminal, reply.encode() + b"\n")
-            answered = True
-sys.stdout.write(seen.decode(errors="replace"))
-sys.exit(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]))
-' "$1" bash "$REPO_COPY/install.sh" </dev/null >"$OUT" 2>&1
+  install_on_a_terminal "Which app do you run agents in?" "" "Numbers to tick or untick" "" "Remove these?" "$1"
 }
 
 # The backup of the path $1, under whichever timestamped dir this run used.

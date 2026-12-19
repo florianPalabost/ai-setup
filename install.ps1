@@ -2,14 +2,16 @@
 # exist, then run the same install.sh as everywhere else under Git Bash. It uses
 # herdr's install.ps1 to install herdr.
 #
-# Usage: powershell -ExecutionPolicy Bypass -File .\install.ps1 [-Update] [-DryRun]
+# Usage: powershell -ExecutionPolicy Bypass -File .\install.ps1 [-Update] [-DryRun] [-App herdr|orca]
 
 # CmdletBinding refuses unknown arguments. Without it, --dry-run would be ignored
 # and this would be a real install.
 [CmdletBinding()]
 param(
   [switch]$DryRun,
-  [switch]$Update
+  [switch]$Update,
+  [ValidateSet('herdr', 'orca')]
+  [string]$App
 )
 
 $ErrorActionPreference = 'Stop'
@@ -122,6 +124,7 @@ if (-not (Test-Python)) {
 $installArgs = @()
 if ($Update) { $installArgs += '--update' }
 if ($DryRun) { $installArgs += '--dry-run' }
+if ($App) { $installArgs += @('--app', $App) }
 
 $installSh = (Join-Path $PSScriptRoot 'install.sh').Replace('\', '/')
 $ErrorActionPreference = 'Continue'

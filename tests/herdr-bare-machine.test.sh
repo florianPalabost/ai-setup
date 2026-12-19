@@ -15,7 +15,7 @@ test_linux_with_no_display_skips_herdr_in_one_line() {
 
   # Assert
   assert_eq 0 "$code" "exit code"
-  assert_eq 1 "$(grep -i herdr "$OUT" | grep -vc "^    linked ")" "lines about herdr"
+  assert_eq 1 "$(grep -i herdr "$OUT" | grep -vc -e "^    linked " -e "^    app: ")" "lines about herdr"
   assert_contains "$OUT" "no DISPLAY or WAYLAND_DISPLAY"
   assert_no_file "$HERDR"
   assert_no_file "$SANDBOX/tool-calls.log"
