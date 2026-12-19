@@ -29,3 +29,7 @@
 
 - Each commit is focused on a single responsibility (atomic) and follows the conventional commits format (`type: description`).
 - Don't mention co-authored-by Claude (or any other AI reference) in commits or PR descriptions.
+- After `/implement` finishes (commits plus the `matt-code-review` fixes), push the branch and open a PR with `gh pr create`, its body written with `/pr`. For a child ticket, the PR's base is the parent feature branch, not `main`.
+  - Fix every known issue before opening the PR; its body lists only what needs my decision.
+  - Fill `/pr`'s Evidence with a before/after run: the new tests red on the old code, green on the new. For a UI change, add before/after screenshots from the Orca browser.
+  - Done means `gh pr checks --watch` is green; fix any red check before reporting.
