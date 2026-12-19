@@ -22,5 +22,17 @@
       "Read(./.env.backup)",
       "Read(~/.claude/.credentials.json)"
     ]
+  },
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/agent-context.sh\""
+          }
+        ]
+      }
+    ]
   }
 }

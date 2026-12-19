@@ -135,6 +135,9 @@ link_global() {
   link "$REPO_DIR/global/AGENTS.md" "$CLAUDE_DIR/AGENTS.md"
   link "$REPO_DIR/global/CLAUDE.md" "$CLAUDE_DIR/CLAUDE.md"
   link "$REPO_DIR/global/RTK.md" "$CLAUDE_DIR/RTK.md"
+  link "$REPO_DIR/global/ORCA.md" "$CLAUDE_DIR/ORCA.md"
+  link "$REPO_DIR/global/HERDR.md" "$CLAUDE_DIR/HERDR.md"
+  link "$REPO_DIR/global/hooks/agent-context.sh" "$CLAUDE_DIR/hooks/agent-context.sh"
 }
 
 RTK_INSTALLER_SH="https://raw.githubusercontent.com/rtk-ai/rtk/refs/heads/master/install.sh"
