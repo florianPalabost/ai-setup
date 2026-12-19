@@ -24,6 +24,10 @@ _Avoid_: copy, shadow
 The sub-agent and terminal instructions for the app Claude Code runs in, `global/ORCA.md` or `global/HERDR.md`. A `SessionStart` hook prints the one that matches (Orca: `CLAUDE_CODE_ENTRYPOINT=orca` or `ORCA_AGENT_SESSION_ID`; Herdr: `HERDR_ENV=1`) and nothing in plain Claude Code. `CLAUDE.md` imports neither, because its imports are static.
 _Avoid_: environment block, sub-agents block
 
+**Agent app**:
+The app this machine runs agents in, `herdr` or `orca`, chosen at install and saved in `~/.claude/.ai-setup-app`. It decides whether install sets up herdr, its skills and its leftover cleanup. It is not the agent context, which the hook picks per session from the environment.
+_Avoid_: terminal app, host app
+
 **Git panel**:
 The herdr side panel that gathers git and GitHub information for the current branch and for the user's work.
 _Avoid_: Git tab
