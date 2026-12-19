@@ -11,15 +11,19 @@
 # marketplace and third-party skill, rtk, srt, the language servers and herdr to its latest upstream
 # version. Tools already on their latest release aren't reinstalled.
 #
-# Where there's a display, it also installs herdr and the herdr features you pick
-# (see herdr-features.sh and herdr.sh).
+# It asks which app you run agents in, Herdr or Orca, and remembers the answer.
+# With Herdr, where there's a display, it also installs herdr and the herdr
+# features you pick (see herdr-features.sh and herdr.sh). With Orca, it skips
+# everything herdr. --app herdr|orca answers without asking.
 #
-# Usage: ./install.sh [--update] [--dry-run]
+# Usage: ./install.sh [--update] [--dry-run] [--app herdr|orca]
 
 set -euo pipefail
 
 # shellcheck source=lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+# shellcheck source=agent-app.sh
+source "$(dirname "${BASH_SOURCE[0]}")/agent-app.sh"
 # shellcheck source=herdr.sh
 source "$(dirname "${BASH_SOURCE[0]}")/herdr.sh"
 # shellcheck source=herdr-features.sh
@@ -40,17 +44,27 @@ PLUGINS_CHANGED=0
 ARGS=("$@")
 
 usage() {
-  sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'
 }
 
-for arg in "$@"; do
-  case "$arg" in
+while (($#)); do
+  case "$1" in
     --dry-run) DRY_RUN=1 ;;
     --update) UPDATE=1 ;;
     --pulled) PULLED=1 ;;
+    --app)
+      if ! is_agent_app "${2:-}"; then
+        echo "--app takes one of: ${AGENT_APPS[*]}" >&2
+        usage >&2
+        exit 1
+      fi
+      AGENT_APP_ASKED="$2"
+      shift
+      ;;
     -h | --help) usage; exit 0 ;;
-    *) echo "Unknown option: $arg" >&2; usage >&2; exit 1 ;;
+    *) echo "Unknown option: $1" >&2; usage >&2; exit 1 ;;
   esac
+  shift
 done
 
 run() {
@@ -702,7 +716,9 @@ install_skills() {
     fi
     case "$type" in
       skills)
-        if [[ -e "$CLAUDE_DIR/skills/$target" ]]; then
+        if skill_needs_herdr "$target" && ! agent_app_is herdr; then
+          info "$target skipped: herdr isn't the chosen app"
+        elif [[ -e "$CLAUDE_DIR/skills/$target" ]]; then
           info "$target already installed"
         elif require npx "skill $target"; then
           run npx -y skills add "$source${ref:+#$ref}" --global --yes --agent claude-code --skill "$target" </dev/null ||
@@ -881,7 +897,10 @@ prune_stale() {
   require git "leftover check" || return 0
 
   local entries
-  entries="$(stale_entries && herdr_stale_entries)"
+  entries="$(stale_entries)"
+  if agent_app_is herdr; then
+    entries="$(printf '%s\n%s' "$entries" "$(herdr_stale_entries)" | sed '/^$/d')"
+  fi
   if [[ -z "$entries" ]]; then
     info "none"
     return 0
@@ -1021,6 +1040,7 @@ main() {
   WARNINGS_FILE="$(mktemp)"
   ((DRY_RUN)) && log "Dry run: nothing will be changed"
   ((UPDATE && !PULLED)) && self_update
+  choose_agent_app
   link_global
   link_factory
   install_factory_tools
