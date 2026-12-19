@@ -1,6 +1,9 @@
 {
   "$schema": "https://json.schemastore.org/claude-code-settings.json",
   "tui": "fullscreen",
+  "env": {
+    "CLAUDE_CODE_SHELL": "/bin/bash"
+  },
   "attribution": {
     "commit": "",
     "pr": ""
