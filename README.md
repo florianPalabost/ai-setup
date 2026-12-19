@@ -28,11 +28,12 @@ It works two ways:
 git clone https://github.com/florianPalabost/ai-setup.git ~/dev/ai-setup
 cd ~/dev/ai-setup
 ./install.sh --dry-run   # see what would change
-./install.sh
+./install.sh             # --app herdr|orca answers the app question without asking
 ```
 
 `install.sh` is idempotent and **never deletes anything**: whatever it would replace is moved to `~/.claude/backups/ai-setup-<timestamp>/`. The only exception is the [skill mirrors](GLOSSARY.md) it generates itself, kept in sync in place. It:
 
+0. Asks which app you run agents in, Herdr or Orca, and saves the answer in `~/.claude/.ai-setup-app`. Enter keeps the saved one (Herdr when nothing is saved); `--app herdr|orca` answers without asking, and a dry run or a non-interactive run keeps the saved one. With Orca, steps 7 to 9 leave everything herdr alone: no herdr skills, no herdr step, no herdr leftovers to remove. Nothing herdr already installed is removed. Orca itself isn't installed here; it comes from its own app
 1. Symlinks `global/AGENTS.md`, `global/CLAUDE.md`, `global/RTK.md`, `global/ORCA.md`, `global/HERDR.md` and the `global/hooks/agent-context.sh` hook into `~/.claude/`. The hook runs at session start and prints the sub-agent instructions of the app Claude runs in: `ORCA.md` in Orca, `HERDR.md` in Herdr, nothing in plain Claude Code (see [agent context](GLOSSARY.md))
 2. Links the [`factory`](factory) CLI into `~/.local/bin` (not on native Windows) and installs what its srt sandbox runs on: `srt` with `npm install -g @anthropic-ai/sandbox-runtime` (into `~/.local` where npm's global folder belongs to root), then bubblewrap, socat and ripgrep (only ripgrep on macOS) with `brew` or passwordless `apt`. Where `apt` needs a password, the run ends by printing the `sudo apt install …` command to run yourself
 3. Installs [rtk](https://github.com/rtk-ai/rtk) if it's missing (`brew`, `winget` on Windows, otherwise its install script), which condenses the output of the Bash commands Claude prefixes with it. Its instructions come from `global/RTK.md`, so `rtk init` isn't needed. Its `PreToolUse` hook isn't installed: it rewrites commands after auto mode has reviewed them, which gets them denied
@@ -40,7 +41,7 @@ cd ~/dev/ai-setup
 5. Symlinks the skills/commands/agents from `plugins/*/` into `~/.claude/`
 6. Adds the marketplaces and installs the plugins listed in [`manifests/plugins.txt`](manifests/plugins.txt), and the language servers the LSP ones need: `intelephense` and `typescript-language-server` with npm, `rust-analyzer` where there's `rustup`
 7. Installs the third-party skills listed in [`manifests/skills.txt`](manifests/skills.txt), from a git tag where the entry names one
-8. Sets up [herdr](https://herdr.dev) with the features you pick (see below)
+8. With Herdr chosen, sets up [herdr](https://herdr.dev) with the features you pick (see below)
 9. Lists what an earlier version of this repo installed but the current one dropped (permission rules, plugins, skills, dangling links, herdr mods, clones and key bindings), plus the herdr features you turned off, and asks before removing it. Removed skills, links and herdr files go to the backup dir, and herdr leaves a layout being removed first; `--dry-run` or a non-interactive run only lists them
 
 Anything that couldn't be installed is warned about and the run carries on; the warnings are listed again at the end.
@@ -53,7 +54,7 @@ On native Windows, run `install.ps1` from PowerShell instead. It makes sure Git 
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\install.ps1 -DryRun   # see what would change
-powershell -ExecutionPolicy Bypass -File .\install.ps1           # -Update for --update
+powershell -ExecutionPolicy Bypass -File .\install.ps1           # -Update for --update, -App herdr|orca for --app
 ```
 
 Links there are native symlinks where Windows permits them (Developer Mode or admin). Otherwise folders become junctions and files become copies, with a warning: a copy only picks up a change when you re-run install. `snapshot.sh` stays reference-machine only and isn't ported.
