@@ -20,6 +20,10 @@ _Avoid_: exclude list, blacklist
 A directory that install generates in the vendor dir to stand in for a vendored skill that can't be linked as is: it links to the skill's files, leaving out `.claude-plugin/` so Claude Code doesn't load the skill a second time as a plugin, and holds a rewritten `SKILL.md` where a rename applies.
 _Avoid_: copy, shadow
 
+**Agent context**:
+The sub-agent and terminal instructions for the app Claude Code runs in, `global/ORCA.md` or `global/HERDR.md`. A `SessionStart` hook prints the one that matches (Orca: `CLAUDE_CODE_ENTRYPOINT=orca` or `ORCA_AGENT_SESSION_ID`; Herdr: `HERDR_ENV=1`) and nothing in plain Claude Code. `CLAUDE.md` imports neither, because its imports are static.
+_Avoid_: environment block, sub-agents block
+
 **Git panel**:
 The herdr side panel that gathers git and GitHub information for the current branch and for the user's work.
 _Avoid_: Git tab
