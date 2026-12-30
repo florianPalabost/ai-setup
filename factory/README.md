@@ -105,6 +105,10 @@ Passing tests don't show that a page works. With `proof` set, and `container` to
 - The agent can only read the code, write in `node_modules/.factory-proof/`, and run `php artisan` and Node scripts (as `app-node`) next to the app. If the branch's files changed, the run stops.
 - **proven**: its summary and screenshots go in the PR. **broken**: goes to rework. **unproven**, including an app that doesn't start: the run carries on, but the PR is a draft and the ticket goes to `ready-for-human`.
 
+## In Orca
+
+Orca lists the tickets' worktrees by itself. The factory links each one to its ticket and PR, and writes the current step in its comment. Nothing changes when Orca isn't there.
+
 ## The stack
 
 Some repos can run their app from one checkout at a time: fixed container names and ports, one shared database. `up`, `down` and `serve` let `factory up` move that single stack between the main checkout and the tickets' worktrees, to try a feature by hand:

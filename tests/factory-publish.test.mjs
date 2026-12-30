@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { publishPr } from "../factory/lib/github.mjs";
+import { workspaceReporter } from "../factory/lib/orca.mjs";
 
 /** A `gh` that records its calls and answers `pr list` with the PRs given. */
 async function withFakeGh(existing, work) {
@@ -41,4 +42,13 @@ test("an open draft becomes ready when the new run passes", async () => {
   assert.equal(url, "https://github.com/o/r/pull/7");
   assert.match(calls, /pr edit https/);
   assert.match(calls, /pr ready https:\S+7\n/);
+});
+
+test("a failing Orca never stops a run", async () => {
+  const calls = [];
+  const report = workspaceReporter({ path: "/w", cli: "orca", execute: async (_, args) => { calls.push(args); throw new Error("closed"); } });
+
+  await report({ issue: 54, comment: "factory: implementing" });
+
+  assert.deepEqual(calls[0], ["worktree", "set", "--worktree", "path:/w", "--issue", "54", "--comment", "factory: implementing"]);
 });

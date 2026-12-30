@@ -10,6 +10,7 @@ import { RUN_STEP, STEP_NAMES, STEP_STATUSES, issueRunsDir, latestRun, progressR
 import { commentOnIssue, publishPr, repoUrlOf, swapLabels, viewIssue } from './github.mjs'
 import { CODING_DISALLOWED_TOOLS, PROOF_ALLOWED_TOOLS, PROOF_SCHEMA, PR_BODY_ALLOWED_TOOLS, PR_BODY_SCHEMA, REVIEW_ALLOWED_TOOLS, REVIEW_SCHEMA, implementPrompt, prBodyPrompt, proofPrompt, reviewPrompt, reworkPrompt } from './prompts.mjs'
 import { writeWatchLog } from './session.mjs'
+import { WORKSPACE_STATUSES, workspaceReporter } from './orca.mjs'
 import { PROOF_SKIPPED, collectScreenshots, needsProof, parseProof, proofSection, startProofApp } from './proof.mjs'
 import { startRelay } from './relay.mjs'
 import { runSetup } from './setup.mjs'
@@ -200,6 +201,7 @@ export async function runTicket({ repo, issueNumber, config, options, log }) {
 
     await mkdir(runDir, { recursive: true })
     const progress = progressRecorder(runDir)
+    const reportToOrca = workspaceReporter({ path: worktreePath })
     const finishRun = (status, detail) => progress.record({ step: RUN_STEP, status, detail })
     await progress.record({ step: RUN_STEP, status: STEP_STATUSES.running, pid: process.pid })
     await swapLabels(issue, { add: [LABELS.working], remove: [LABELS.ready, LABELS.done, LABELS.human] }, { cwd })
@@ -216,6 +218,7 @@ export async function runTicket({ repo, issueNumber, config, options, log }) {
             await setUpWorktree({ repo, path: worktreePath, branch, config, log, progress })
         }
 
+        await reportToOrca({ issue: issue.number, status: WORKSPACE_STATUSES.inProgress, comment: 'factory: implementing' })
         testContainer = await startTestContainer({ repo, issueNumber: issue.number, worktreePath, config })
         let settingsPath = null
         if (options.sandbox) {
@@ -224,11 +227,14 @@ export async function runTicket({ repo, issueNumber, config, options, log }) {
         }
         log(`run logs in ${runDir}`)
         const agentRun = async (name, fields) => {
+            await reportToOrca({ comment: `factory: ${name}` })
+
             return runInSandbox(name, testContainer.agentEnv, settingsPath, fields)
         }
         const runInSandbox = (name, env, settings, fields) => runClaude({ cwd: worktreePath, env, settingsPath: settings, timeoutMinutes: config.agentTimeoutMinutes, logPath: join(runDir, agentLogName(name)), ...fields })
 
         const proofAgentRun = async (name, app, fields) => {
+            await reportToOrca({ comment: `factory: ${name}` })
             let proofSettingsPath = null
             if (options.sandbox) {
                 proofSettingsPath = join(runDir, 'srt-proof-settings.json')
@@ -346,6 +352,7 @@ export async function runTicket({ repo, issueNumber, config, options, log }) {
         })
         const report = `**${reviewHeader(review, reworks)}**${proof.verdict === PROOF_VERDICTS.unproven ? `\n\nNot seen working in the app: ${proof.summary}` : ''}${review.findings.length ? `\n\n${review.findings.map((finding) => `- ${finding}`).join('\n')}` : ''}`
 
+        await reportToOrca({ pr: prUrl.split('/').pop(), status: WORKSPACE_STATUSES.inReview, comment: passed ? 'factory: ready for your review' : 'factory: needs you' })
         await commentOnIssue(issue.number, `Factory run finished: ${prUrl}\n\n${report}`, { cwd })
         await swapLabels(issue, { add: [passed ? LABELS.done : LABELS.human], remove: [LABELS.working] }, { cwd })
         await finishRun(passed ? LABELS.done : LABELS.human, prUrl)
@@ -353,6 +360,7 @@ export async function runTicket({ repo, issueNumber, config, options, log }) {
 
         return { outcome: passed ? LABELS.done : LABELS.human, prUrl }
     } catch (error) {
+        await reportToOrca({ comment: `factory: stopped, ${error.message.split('\n')[0].slice(0, 120)}` })
         await commentOnIssue(issue.number, `Factory run stopped: ${error.message}\n\nThe worktree is kept at \`${worktreePath}\`.`, { cwd }).catch(() => {})
         await swapLabels(issue, { add: [LABELS.human], remove: [LABELS.working] }, { cwd }).catch(() => {})
         await finishRun(STEP_STATUSES.error, error.message).catch(() => {})
