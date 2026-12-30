@@ -31,8 +31,7 @@ const CONTAINER_DEFAULTS = Object.freeze({
 /**
  * @returns {Promise<typeof DEFAULTS & { path: string|null }>}
  */
-export async function loadConfig(repoRoot) {
-    const path = join(repoRoot, CONFIG_FILE)
+export async function loadConfig(repoRoot, path = join(repoRoot, CONFIG_FILE)) {
     if (!existsSync(path)) {
         return { ...DEFAULTS, path: null }
     }
@@ -45,6 +44,8 @@ export async function loadConfig(repoRoot) {
         models: { ...DEFAULTS.models, ...fromFile.models },
         sandbox: { ...DEFAULTS.sandbox, ...fromFile.sandbox },
         container: fromFile.container ? { ...CONTAINER_DEFAULTS, ...fromFile.container } : null,
+        proof: fromFile.proof ? { ...PROOF_DEFAULTS, ...fromFile.proof } : null,
+        plan: { ...DEFAULTS.plan, ...fromFile.plan },
         path,
     }
 }

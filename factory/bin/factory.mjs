@@ -35,6 +35,7 @@ Usage:
 
 Options:
   --repo <path>     repository to work on (default: current directory)
+  --config <path>   use this file instead of the repo's .factory.json, to try a change to it
   --dry-run         show what would happen; no GitHub writes, no agents
   --no-sandbox      run claude without srt (worktree isolation only)
   --from <step>     with run: carry on in the ticket's worktree from a step (${Object.values(RESUME_STEPS).join(', ')}),
@@ -79,18 +80,18 @@ const readSysctl = (path) => {
 
 const bwrapSandboxWorks = () => (process.platform === 'linux' && hasCommand('bwrap') ? succeeds('bwrap', BWRAP_PROBE_ARGS) : null)
 
-async function doctor(repo) {
-    const config = await loadConfig(repo.root)
+async function doctor(repo, config) {
     const bwrapWorks = bwrapSandboxWorks()
     const rows = [
         ...[...REQUIRED_TOOLS, ...SANDBOX_TOOLS].map((tool) => [tool, hasCommand(tool), SANDBOX_TOOLS.includes(tool) ? 'needed for the srt sandbox' : 'required']),
         ...(bwrapWorks === null ? [] : [['bwrap sandbox', bwrapWorks, 'bwrap is installed but cannot create a sandbox (see below)']]),
         ['gh auth', succeeds('gh', ['auth', 'status']), 'run: gh auth login'],
         ['.factory.json', Boolean(config.path), 'optional: setup and check commands for this repo'],
+        ...(config.container ? [['docker', succeeds('docker', ['info']), 'start Docker: the checks run in a container'], ['test image', succeeds('docker', ['image', 'inspect', config.container.image]), `build ${config.container.image} first`]] : []),
         ...stackConfigProblems(config).map((problem) => ['stack config', false, problem]),
     ]
     rows.forEach(([name, ok, hint]) => console.log(`${ok ? '✓' : '✗'} ${name.padEnd(14)} ${ok ? '' : hint}`))
-    console.log(`\nrepo ${repo.root} · base ${config.baseBranch} · ${config.setup.length} setup / ${config.checks.length} check command(s)`)
+    console.log(`\nrepo ${repo.root} · base ${config.baseBranch} · ${config.setup.length} setup / ${allChecks(config).length} check command(s)`)
     const missingSandboxTools = SANDBOX_TOOLS.filter((tool) => !hasCommand(tool))
     const missingAptPackages = missingSandboxTools.map((tool) => SANDBOX_APT_PACKAGES[tool]).filter(Boolean)
     if (missingSandboxTools.includes('srt')) {
@@ -220,6 +221,7 @@ async function main() {
         allowPositionals: true,
         options: {
             repo: { type: 'string' },
+            config: { type: 'string' },
             'dry-run': { type: 'boolean', default: false },
             'no-sandbox': { type: 'boolean', default: false },
             force: { type: 'boolean', default: false },
@@ -243,7 +245,10 @@ async function main() {
     }
 
     const repo = await locateRepo(resolve(values.repo ?? process.cwd()))
-    const config = await loadConfig(repo.root)
+    if (values.config && !existsSync(values.config)) {
+        throw new FactoryError(ERROR_CODES.usage, `--config: ${values.config} doesn't exist`)
+    }
+    const config = await loadConfig(repo.root, values.config)
     const runOptions = {
         config,
         log,
@@ -259,7 +264,7 @@ async function main() {
 
     switch (command) {
         case 'doctor':
-            return doctor(repo)
+            return doctor(repo, config)
         case 'init':
             await ensureFactoryLabels({ cwd: repo.root })
             log('labels ready')
