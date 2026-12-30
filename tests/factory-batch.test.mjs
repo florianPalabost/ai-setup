@@ -55,3 +55,15 @@ test("a batch refuses tickets that aren't approved or are blocked", () => {
   assert.deepEqual(refusedTickets([1], ready), []);
   assert.deepEqual(refusedTickets([1, 2, 3], ready), ["#2 has an open blocker", "#3 isn't labelled ready-for-agent"]);
 });
+
+test("a problem that isn't the ticket's stops the batch at once and leaves the ticket to run later", async () => {
+  const started = [];
+  const baseIsRed = Object.assign(new Error("main already fails"), { code: "base_red" });
+
+  const batch = await runBatch({ issueNumbers: [54, 56], log: quiet, runOne: async (number) => { started.push(number); throw baseIsRed; } });
+
+  assert.deepEqual(started, [54]);
+  assert.deepEqual(batch.results, []);
+  assert.deepEqual(batch.notStarted, [54, 56]);
+  assert.match(batchReport(batch), /main already fails/);
+});

@@ -5,7 +5,7 @@ import { baselineCachePath, baselineChecks, failingChecks } from './checks.mjs'
 import { agentLogName, runClaude, transcriptResult, sandboxSettings, writeSandboxSettings } from './agent.mjs'
 import { allChecks } from './config.mjs'
 import { containerNameFor, removeContainer, startContainer } from './container.mjs'
-import { ERROR_CODES, FactoryError, LABELS, AXIS_STATUSES, PROOF_VERDICTS, RESUME_STEPS, REVIEW_AXES, REVIEW_VERDICTS, branchForIssue } from './constants.mjs'
+import { ERROR_CODES, FactoryError, LABELS, NOT_THE_TICKETS_FAULT, AXIS_STATUSES, PROOF_VERDICTS, RESUME_STEPS, REVIEW_AXES, REVIEW_VERDICTS, branchForIssue } from './constants.mjs'
 import { RUN_STEP, STEP_NAMES, STEP_STATUSES, issueRunsDir, latestRun, progressRecorder } from './progress.mjs'
 import { commentOnIssue, publishPr, repoUrlOf, swapLabels, viewIssue } from './github.mjs'
 import { CODING_DISALLOWED_TOOLS, PROOF_ALLOWED_TOOLS, PROOF_SCHEMA, PR_BODY_ALLOWED_TOOLS, PR_BODY_SCHEMA, REVIEW_ALLOWED_TOOLS, REVIEW_SCHEMA, implementPrompt, prBodyPrompt, proofPrompt, reviewPrompt, reworkPrompt } from './prompts.mjs'
@@ -17,6 +17,8 @@ import { runSetup } from './setup.mjs'
 import { promptToReachOrigin, changedFiles, commitsAhead, prepareWorktree, pushBranch, trackedChanges, worktreePathFor } from './worktree.mjs'
 
 const READ_ONLY_PERMISSION_MODE = 'dontAsk'
+
+const STARTING_LABELS = [LABELS.ready, LABELS.done, LABELS.human]
 
 const NOT_REVIEWED = 'not run'
 
@@ -40,6 +42,9 @@ function parsePrBody(structuredOutput, logPath) {
 
     return structuredOutput.body.trim()
 }
+
+/** @returns {string[]} the factory labels the ticket gets once its run has stopped on this error */
+export const labelsAfterError = (error, labelsBefore) => (NOT_THE_TICKETS_FAULT.includes(error.code) ? labelsBefore.filter((label) => STARTING_LABELS.includes(label)) : [LABELS.human])
 
 async function requireGreenBase({ repo, config, runDir, log, progress }) {
     const baseline = await progress.track(STEP_NAMES.baseline, () => baselineChecks({ repo, config, runDir, log, progress, step: STEP_NAMES.baseline }), {
@@ -204,7 +209,8 @@ export async function runTicket({ repo, issueNumber, config, options, log }) {
     const reportToOrca = workspaceReporter({ path: worktreePath })
     const finishRun = (status, detail) => progress.record({ step: RUN_STEP, status, detail })
     await progress.record({ step: RUN_STEP, status: STEP_STATUSES.running, pid: process.pid })
-    await swapLabels(issue, { add: [LABELS.working], remove: [LABELS.ready, LABELS.done, LABELS.human] }, { cwd })
+    const labelsBefore = issue.labels
+    await swapLabels(issue, { add: [LABELS.working], remove: STARTING_LABELS }, { cwd })
 
     const watchLog = writeWatchLog({ repo, issueNumber: issue.number, runDir })
     let testContainer = null
@@ -361,8 +367,10 @@ export async function runTicket({ repo, issueNumber, config, options, log }) {
         return { outcome: passed ? LABELS.done : LABELS.human, prUrl }
     } catch (error) {
         await reportToOrca({ comment: `factory: stopped, ${error.message.split('\n')[0].slice(0, 120)}` })
-        await commentOnIssue(issue.number, `Factory run stopped: ${error.message}\n\nThe worktree is kept at \`${worktreePath}\`.`, { cwd }).catch(() => {})
-        await swapLabels(issue, { add: [LABELS.human], remove: [LABELS.working] }, { cwd }).catch(() => {})
+        if (!NOT_THE_TICKETS_FAULT.includes(error.code)) {
+            await commentOnIssue(issue.number, `Factory run stopped: ${error.message}${existsSync(worktreePath) ? `\n\nThe worktree is kept at \`${worktreePath}\`.` : ''}`, { cwd }).catch(() => {})
+        }
+        await swapLabels(issue, { add: labelsAfterError(error, labelsBefore), remove: [LABELS.working] }, { cwd }).catch(() => {})
         await finishRun(STEP_STATUSES.error, error.message).catch(() => {})
         throw error
     } finally {

@@ -1,10 +1,11 @@
-import { LABELS } from './constants.mjs'
+import { LABELS, NOT_THE_TICKETS_FAULT } from './constants.mjs'
 
 export const MAX_FAILURES_IN_A_ROW = 2
 
 export const STOP_REASONS = Object.freeze({
     failures: 'failures',
     late: 'late',
+    environment: 'environment',
 })
 
 const STOP_MESSAGES = Object.freeze({
@@ -39,12 +40,13 @@ export function nextTimeAt(clock, now = new Date()) {
 
 /**
  * Runs tickets one after the other. A ticket handed to a human counts as a failure, like one that stopped on an error.
- * @returns {Promise<{ results: { number: number, outcome: string, prUrl: string|null, error: string|null }[], notStarted: number[], stopReason: string|null }>}
+ * @returns {Promise<{ results: { number: number, outcome: string, prUrl: string|null, error: string|null }[], notStarted: number[], stopReason: string|null, problem: string|null }>}
  */
 export async function runBatch({ issueNumbers, runOne, startBefore = null, now = () => new Date(), log }) {
     const results = []
     let failuresInARow = 0
     let stopReason = null
+    let problem = null
 
     for (const number of issueNumbers) {
         if (failuresInARow === MAX_FAILURES_IN_A_ROW) {
@@ -61,18 +63,23 @@ export async function runBatch({ issueNumbers, runOne, startBefore = null, now =
             results.push({ number, outcome, prUrl, error: null })
         } catch (error) {
             log(`#${number} stopped: ${error.message}`)
+            if (NOT_THE_TICKETS_FAULT.includes(error.code)) {
+                stopReason = STOP_REASONS.environment
+                problem = error.message
+                break
+            }
             results.push({ number, outcome: LABELS.human, prUrl: null, error: error.message })
         }
         failuresInARow = results.at(-1).outcome === LABELS.done ? 0 : failuresInARow + 1
     }
 
-    return { results, notStarted: issueNumbers.slice(results.length), stopReason }
+    return { results, notStarted: issueNumbers.slice(results.length), stopReason, problem }
 }
 
-export function batchReport({ results, notStarted, stopReason }) {
+export function batchReport({ results, notStarted, stopReason, problem }) {
     const lines = results.map(({ number, outcome, prUrl, error }) => `- #${number}: ${outcome}${prUrl ? ` ${prUrl}` : ''}${error ? ` (${error})` : ''}`)
     if (notStarted.length > 0) {
-        lines.push(`- Not started: ${notStarted.map((number) => `#${number}`).join(', ')} (${STOP_MESSAGES[stopReason]})`)
+        lines.push(`- Not started: ${notStarted.map((number) => `#${number}`).join(', ')} (${problem ?? STOP_MESSAGES[stopReason]})`)
     }
 
     return lines.join('\n')

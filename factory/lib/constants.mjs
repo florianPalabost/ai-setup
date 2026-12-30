@@ -37,6 +37,9 @@ export const ERROR_CODES = Object.freeze({
     appNotStarted: 'app_not_started',
 })
 
+/** Errors no ticket can cause: the base is red, or Docker is down. The ticket stays approved, and every other ticket would fail the same way. */
+export const NOT_THE_TICKETS_FAULT = Object.freeze([ERROR_CODES.baseRed, ERROR_CODES.containerFailed])
+
 export const SYSTEM_ERROR_CODES = Object.freeze({
     brokenPipe: 'EPIPE',
     notPermitted: 'EPERM',
