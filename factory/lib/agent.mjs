@@ -68,7 +68,7 @@ const closeStream = (stream) => new Promise((resolve) => stream.end(resolve))
  * Sessions persist, so `claude --resume <sessionId>` from the worktree replays a run.
  * @returns {Promise<{ result: string, structuredOutput: unknown, costUsd: number|null, sessionId: string|null }>}
  */
-export async function runClaude({ cwd, prompt, model, permissionMode, allowedTools, disallowedTools, jsonSchema, settingsPath, timeoutMinutes, logPath }) {
+export async function runClaude({ cwd, prompt, model, permissionMode, allowedTools, disallowedTools, jsonSchema, settingsPath, timeoutMinutes, logPath, env }) {
     const claudeArgs = ['-p', '--output-format', 'stream-json', '--verbose', '--model', model, '--permission-mode', permissionMode, '--permission-prompts', 'none']
     if (allowedTools?.length) {
         claudeArgs.push('--allowedTools', ...allowedTools)
@@ -85,7 +85,7 @@ export async function runClaude({ cwd, prompt, model, permissionMode, allowedToo
     const log = createWriteStream(logPath)
     let stdout
     try {
-        stdout = await run(command, args, { cwd, input: prompt, timeoutMs: timeoutMinutes * 60_000, onStdout: (chunk) => log.write(chunk) })
+        stdout = await run(command, args, { cwd, env, input: prompt, timeoutMs: timeoutMinutes * 60_000, onStdout: (chunk) => log.write(chunk) })
     } catch (error) {
         log.write(`\n${error.message}\n${error.stderr ?? ''}`)
         await closeStream(log)

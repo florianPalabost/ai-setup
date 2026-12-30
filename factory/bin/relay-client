@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Stands in for a command (its own file name) inside the agent's sandbox: asks the factory to run it in the test container.
+set -u
+
+requests="$FACTORY_RELAY/requests"
+responses="$FACTORY_RELAY/responses"
+id="$$-$RANDOM$RANDOM"
+
+cancel() {
+  : >"$requests/$id.cancel"
+  exit 130
+}
+trap cancel INT TERM HUP
+
+printf '%s\0' "$PWD" "$(basename "$0")" "$@" >"$requests/$id.partial"
+mv "$requests/$id.partial" "$requests/$id.request"
+
+while [ ! -e "$responses/$id.exit" ]; do
+  sleep 0.05
+done
+
+[ -e "$responses/$id.output" ] && cat "$responses/$id.output"
+exit "$(cat "$responses/$id.exit")"

@@ -2,10 +2,13 @@
 import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
+import { MAX_FAILURES_IN_A_ROW, batchReport, nextTimeAt, refusedTickets, runBatch } from '../lib/batch.mjs'
 import { cleanMergedWorktrees } from '../lib/cleanup.mjs'
-import { loadConfig } from '../lib/config.mjs'
+import { allChecks, loadConfig } from '../lib/config.mjs'
 import { ERROR_CODES, FACTORY_LABELS, FactoryError, LABELS, RESUME_STEPS, SYSTEM_ERROR_CODES } from '../lib/constants.mjs'
 import { ensureFactoryLabels, listReadyIssues } from '../lib/github.mjs'
+import { planBatch } from '../lib/planner.mjs'
+import { DEFAULT_BATCH_SIZE } from '../lib/plan.mjs'
 import { STEP_STATUSES } from '../lib/progress.mjs'
 import { runTicket } from '../lib/run-ticket.mjs'
 import { resumeSession, watchRun } from '../lib/session.mjs'
@@ -15,6 +18,8 @@ import { hasCommand, succeeds } from '../lib/shell.mjs'
 import { MAIN_CHECKOUT, checkoutLabel, stackConfigProblems, stackDown, stackUp } from '../lib/stack.mjs'
 import { locateRepo } from '../lib/worktree.mjs'
 
+const NIGHT_DEADLINE = '05:00'
+
 const USAGE = `factory: run agent tickets from GitHub, one at a time
 
 Usage:
@@ -23,6 +28,10 @@ Usage:
   factory status [--json]         tickets the factory tracks, with their PRs and latest run
   factory run <issue> [options]   implement → review → draft PR for one ticket (--from <step> to continue one)
   factory next [options]          run the oldest unblocked ${LABELS.ready} ticket
+  factory batch <issue>... [options]   run several tickets in order; stops after ${MAX_FAILURES_IN_A_ROW} failures in a row
+                              --max <n> runs at most n, --until <HH:MM> starts none after that time
+  factory plan [--max <n>]        propose a batch: approved tickets that don't touch the same files (default ${DEFAULT_BATCH_SIZE})
+  factory night [--max <n>] [--until <HH:MM>]   plan, then run the batch (starts none after ${NIGHT_DEADLINE} by default)
   factory watch <issue>           follow the ticket's latest run: steps and the agent's transcript
   factory resume <issue>          open Claude on the run's last coding session, in the worktree
   factory log <issue> [--json]    write the latest run as readable Markdown (run.md) and print its path
@@ -32,6 +41,7 @@ Usage:
 
 Options:
   --repo <path>     repository to work on (default: current directory)
+  --config <path>   use this file instead of the repo's .factory.json, to try a change to it
   --dry-run         show what would happen; no GitHub writes, no agents
   --no-sandbox      run claude without srt (worktree isolation only)
   --from <step>     with run: carry on in the ticket's worktree from a step (${Object.values(RESUME_STEPS).join(', ')}),
@@ -44,6 +54,7 @@ Options:
   --local           with status --json: only the runs in .git/factory, no GitHub calls
   --fresh           with status --json: ask GitHub now instead of reusing the answer of the last minute`
 
+const CLOCK_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/
 const REQUIRED_TOOLS = ['git', 'gh', 'claude']
 const SANDBOX_TOOLS = ['srt', 'bwrap', 'socat', 'rg']
 const SANDBOX_APT_PACKAGES = Object.freeze({ bwrap: 'bubblewrap', socat: 'socat', rg: 'ripgrep' })
@@ -75,18 +86,18 @@ const readSysctl = (path) => {
 
 const bwrapSandboxWorks = () => (process.platform === 'linux' && hasCommand('bwrap') ? succeeds('bwrap', BWRAP_PROBE_ARGS) : null)
 
-async function doctor(repo) {
-    const config = await loadConfig(repo.root)
+async function doctor(repo, config) {
     const bwrapWorks = bwrapSandboxWorks()
     const rows = [
         ...[...REQUIRED_TOOLS, ...SANDBOX_TOOLS].map((tool) => [tool, hasCommand(tool), SANDBOX_TOOLS.includes(tool) ? 'needed for the srt sandbox' : 'required']),
         ...(bwrapWorks === null ? [] : [['bwrap sandbox', bwrapWorks, 'bwrap is installed but cannot create a sandbox (see below)']]),
         ['gh auth', succeeds('gh', ['auth', 'status']), 'run: gh auth login'],
         ['.factory.json', Boolean(config.path), 'optional: setup and check commands for this repo'],
+        ...(config.container ? [['docker', succeeds('docker', ['info']), 'start Docker: the checks run in a container'], ['test image', succeeds('docker', ['image', 'inspect', config.container.image]), `build ${config.container.image} first`]] : []),
         ...stackConfigProblems(config).map((problem) => ['stack config', false, problem]),
     ]
     rows.forEach(([name, ok, hint]) => console.log(`${ok ? '✓' : '✗'} ${name.padEnd(14)} ${ok ? '' : hint}`))
-    console.log(`\nrepo ${repo.root} · base ${config.baseBranch} · ${config.setup.length} setup / ${config.checks.length} check command(s)`)
+    console.log(`\nrepo ${repo.root} · base ${config.baseBranch} · ${config.setup.length} setup / ${allChecks(config).length} check command(s)`)
     const missingSandboxTools = SANDBOX_TOOLS.filter((tool) => !hasCommand(tool))
     const missingAptPackages = missingSandboxTools.map((tool) => SANDBOX_APT_PACKAGES[tool]).filter(Boolean)
     if (missingSandboxTools.includes('srt')) {
@@ -140,6 +151,50 @@ async function next(repo, runOptions) {
     await runTicket({ repo, issueNumber: unblocked[0].number, ...runOptions })
 }
 
+async function batch(repo, runOptions, { issueArguments, max, until }) {
+    if (until !== undefined && !CLOCK_PATTERN.test(until)) {
+        throw new FactoryError(ERROR_CODES.usage, `--until takes a time like 05:00, not "${until}"`)
+    }
+    if (issueArguments.length === 0) {
+        throw new FactoryError(ERROR_CODES.usage, 'factory batch needs at least one issue number')
+    }
+    const limit = max === undefined ? issueArguments.length : issueNumberFrom(max, 'batch --max')
+    const issueNumbers = issueArguments.map((argument) => issueNumberFrom(argument, 'batch')).slice(0, limit)
+    const refusals = refusedTickets(issueNumbers, await listReadyIssues({ cwd: repo.root }))
+    if (refusals.length > 0) {
+        throw new FactoryError(ERROR_CODES.notReady, `nothing started: ${refusals.join('; ')}`)
+    }
+    if (runOptions.options.dryRun) {
+        log(`dry run: would run ${issueNumbers.map((number) => `#${number}`).join(', ')} in this order`)
+        return
+    }
+    const result = await runBatch({
+        issueNumbers,
+        runOne: async (issueNumber) => {
+            await cleanBeforeRun(repo, runOptions)
+
+            return runTicket({ repo, issueNumber, ...runOptions })
+        },
+        startBefore: until === undefined ? null : nextTimeAt(until),
+        log,
+    })
+    console.log(`\n${batchReport(result)}`)
+}
+
+async function plan(repo, { config, options }, { max }) {
+    const { report, batch: issueNumbers } = await planBatch({ repo, config, log, sandbox: options.sandbox, max: max === undefined ? DEFAULT_BATCH_SIZE : issueNumberFrom(max, 'plan --max') })
+    console.log(`\n${report}`)
+
+    return issueNumbers
+}
+
+async function night(repo, runOptions, { max, until = NIGHT_DEADLINE }) {
+    const issueNumbers = await plan(repo, runOptions, { max })
+    if (issueNumbers.length > 0) {
+        await batch(repo, runOptions, { issueArguments: issueNumbers, until })
+    }
+}
+
 async function cleanBeforeRun(repo, { options }) {
     if (options.dryRun) {
         return
@@ -186,6 +241,7 @@ async function main() {
         allowPositionals: true,
         options: {
             repo: { type: 'string' },
+            config: { type: 'string' },
             'dry-run': { type: 'boolean', default: false },
             'no-sandbox': { type: 'boolean', default: false },
             force: { type: 'boolean', default: false },
@@ -195,34 +251,43 @@ async function main() {
             local: { type: 'boolean', default: false },
             fresh: { type: 'boolean', default: false },
             main: { type: 'boolean', default: false },
+            max: { type: 'string' },
+            until: { type: 'string' },
             'no-serve': { type: 'boolean', default: false },
             help: { type: 'boolean', short: 'h', default: false },
         },
     })
-    const [command, issueArgument] = positionals
+    const [command, ...issueArguments] = positionals
+    const [issueArgument] = issueArguments
     if (values.help || !command) {
         console.log(USAGE)
         return
     }
 
     const repo = await locateRepo(resolve(values.repo ?? process.cwd()))
-    const config = await loadConfig(repo.root)
+    if (values.config && !existsSync(values.config)) {
+        throw new FactoryError(ERROR_CODES.usage, `--config: ${values.config} doesn't exist`)
+    }
+    const config = await loadConfig(repo.root, values.config)
     const runOptions = {
         config,
         log,
         options: { dryRun: values['dry-run'], sandbox: !values['no-sandbox'], force: values.force, from: resumeStepFrom(values.from, command) },
     }
 
-    if (['run', 'next'].includes(command) && !values['dry-run']) {
+    if (['run', 'next', 'batch', 'plan', 'night'].includes(command) && !values['dry-run']) {
         const missing = [...REQUIRED_TOOLS, ...(runOptions.options.sandbox ? SANDBOX_TOOLS : [])].filter((tool) => !hasCommand(tool))
         if (missing.length > 0) {
             throw new FactoryError(ERROR_CODES.missingTool, `missing: ${missing.join(', ')} (run factory doctor, or pass --no-sandbox)`)
+        }
+        if (config.container && command !== 'plan' && !succeeds('docker', ['image', 'inspect', config.container.image])) {
+            throw new FactoryError(ERROR_CODES.containerFailed, `Docker isn't running, or the image ${config.container.image} isn't built (run factory doctor)`)
         }
     }
 
     switch (command) {
         case 'doctor':
-            return doctor(repo)
+            return doctor(repo, config)
         case 'init':
             await ensureFactoryLabels({ cwd: repo.root })
             log('labels ready')
@@ -257,6 +322,13 @@ async function main() {
             await cleanBeforeRun(repo, runOptions)
             await runTicket({ repo, issueNumber: issueNumberFrom(issueArgument, command), ...runOptions })
             return
+        case 'batch':
+            return batch(repo, runOptions, { issueArguments, max: values.max, until: values.until })
+        case 'plan':
+            await plan(repo, runOptions, { max: values.max })
+            return
+        case 'night':
+            return night(repo, runOptions, { max: values.max, until: values.until })
         case 'next':
             await cleanBeforeRun(repo, runOptions)
             return next(repo, runOptions)

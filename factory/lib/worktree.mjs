@@ -26,6 +26,8 @@ const BASELINE_SHA_LENGTH = 12
 
 export const baselineWorktreePathFor = (root, sha) => join(dirname(root), `${basename(root)}-factory`, `baseline-${sha.slice(0, BASELINE_SHA_LENGTH)}`)
 
+export const planWorktreePathFor = (root) => join(dirname(root), `${basename(root)}-factory`, 'plan')
+
 export async function fetchBase({ root, base }) {
     await git(['fetch', 'origin', base], { cwd: root })
 
@@ -60,6 +62,12 @@ export async function prepareWorktree({ root, path, branch, base }) {
 export async function commitsAhead({ root, base, branch }) {
     return Number((await git(['rev-list', '--count', `origin/${base}..${branch}`], { cwd: root })).trim())
 }
+
+export async function changedFiles({ root, base, branch }) {
+    return (await git(['diff', '--name-only', `origin/${base}...${branch}`], { cwd: root })).split('\n').filter(Boolean)
+}
+
+export const trackedChanges = async (path) => (await git(['status', '--porcelain'], { cwd: path })).trim()
 
 export const promptToReachOrigin = ({ root }) => spawnSync('git', ['ls-remote', '--exit-code', 'origin', 'HEAD'], { cwd: root, stdio: ['inherit', 'ignore', 'inherit'] }).status === 0
 

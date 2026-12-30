@@ -1,9 +1,9 @@
 import { spawn, spawnSync } from 'node:child_process'
 import { ERROR_CODES, FactoryError } from './constants.mjs'
 
-export function run(command, args, { cwd, input, timeoutMs, onStdout } = {}) {
+export function run(command, args, { cwd, env, input, timeoutMs, onStdout } = {}) {
     return new Promise((resolve, reject) => {
-        const child = spawn(command, args, { cwd, stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'] })
+        const child = spawn(command, args, { cwd, env: { ...process.env, ...env }, stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'] })
         let stdout = ''
         let stderr = ''
         let timedOut = false
@@ -73,9 +73,9 @@ export function runUntilInterrupted(commandLine, { cwd, key }) {
             process.off('SIGINT', onInterrupt)
             reject(new FactoryError(ERROR_CODES.commandFailed, `${commandLine}: ${error.message}`))
         })
-        child.on('close', (exitCode) => {
+        child.on('close', (exitCode, signal) => {
             process.off('SIGINT', onInterrupt)
-            if (exitCode !== 0 && !interrupted) {
+            if (exitCode !== 0 && !interrupted && signal !== 'SIGINT') {
                 reject(commandFailed(key, exitCode, commandLine))
                 return
             }
