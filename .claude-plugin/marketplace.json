@@ -9,6 +9,12 @@
   },
   "plugins": [
     {
+      "name": "factory",
+      "source": "./plugins/factory",
+      "description": "The main chat of the factory CLI (/factory): proposes, launches and follows batches of tickets.",
+      "category": "productivity"
+    },
+    {
       "name": "laravel",
       "source": "./plugins/laravel",
       "description": "Laravel debugging workflow built on the Laravel Boost MCP tools.",

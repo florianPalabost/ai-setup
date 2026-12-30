@@ -78,6 +78,7 @@ jobs:
           node-version: 22
       - run: npm install -g @anthropic-ai/claude-code
       - run: claude plugin validate .
+      - run: claude plugin validate plugins/factory
       - run: claude plugin validate plugins/laravel
       - run: claude plugin validate plugins/review
       - run: claude plugin validate plugins/writing
