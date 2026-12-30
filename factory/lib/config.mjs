@@ -37,21 +37,29 @@ const PROOF_DEFAULTS = Object.freeze({
     env: {},
 })
 
+const commandOf = (check) => (typeof check === 'string' ? check : check.run)
+
+const retriesOf = (checks) => Object.fromEntries(checks.filter(({ retry }) => retry).map(({ run, retry }) => [run, retry]))
+
 export const allChecks = (config) => [...config.checks, ...config.slowChecks]
 
 /**
- * @returns {Promise<typeof DEFAULTS & { path: string|null }>}
+ * @returns {Promise<typeof DEFAULTS & { path: string|null, retries: Record<string, string> }>}
  */
 export async function loadConfig(repoRoot, path = join(repoRoot, CONFIG_FILE)) {
     if (!existsSync(path)) {
-        return { ...DEFAULTS, path: null }
+        return { ...DEFAULTS, retries: {}, path: null }
     }
 
     const fromFile = JSON.parse(await readFile(path, 'utf8'))
+    const { checks, slowChecks } = { ...DEFAULTS, ...fromFile }
 
     return {
         ...DEFAULTS,
         ...fromFile,
+        checks: checks.map(commandOf),
+        slowChecks: slowChecks.map(commandOf),
+        retries: retriesOf([...checks, ...slowChecks]),
         models: { ...DEFAULTS.models, ...fromFile.models },
         sandbox: { ...DEFAULTS.sandbox, ...fromFile.sandbox },
         container: fromFile.container ? { ...CONTAINER_DEFAULTS, ...fromFile.container } : null,

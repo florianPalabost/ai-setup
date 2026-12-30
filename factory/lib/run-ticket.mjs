@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs'
 import { mkdir, readdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { baselineCachePath, baselineChecks, failingChecks } from './checks.mjs'
+import { baselineCachePath, baselineChecks, runChecks } from './checks.mjs'
 import { agentLogName, runClaude, transcriptResult, sandboxSettings, writeSandboxSettings } from './agent.mjs'
 import { allChecks } from './config.mjs'
 import { containerNameFor, removeContainer, startContainer } from './container.mjs'
@@ -147,14 +147,14 @@ async function proveChange({ repo, issue, config, worktreePath, base, runDir, at
     }
 }
 
-const checksSection = (checks) => `<details>\n<summary>${checks.length} checks passed on this machine</summary>\n\n${checks.map((check) => `- \`${check}\``).join('\n')}\n</details>`
+const checksSection = (checks, flaky) => `<details>\n<summary>${checks.length} checks passed on this machine</summary>\n\n${checks.map((check) => `- \`${check}\`${flaky.includes(check) ? ' (flaky: some tests failed, then passed when run again)' : ''}`).join('\n')}\n</details>`
 
-function prBody({ issue, body, review, reworks, implementationReport, proof, passedChecks }) {
+function prBody({ issue, body, review, reworks, implementationReport, proof, passedChecks, flakyChecks }) {
     return [
         `Closes #${issue.number}`,
         body,
         proofSection(proof),
-        passedChecks.length > 0 ? checksSection(passedChecks) : '',
+        passedChecks.length > 0 ? checksSection(passedChecks, flakyChecks) : '',
         `<details>\n<summary>${reviewHeader(review, reworks)}</summary>\n\n${review.report || review.findings.map((finding) => `- ${finding}`).join('\n')}\n</details>`,
         `<details>\n<summary>Implementer's report</summary>\n\n${implementationReport}\n</details>`,
     ].filter(Boolean).join('\n\n')
@@ -276,14 +276,16 @@ export async function runTicket({ repo, issueNumber, config, options, log }) {
         let reworks = 0
         let proof = PROOF_SKIPPED
         let passedChecks = []
+        let flakyChecks = []
         for (let attempt = 1; options.from !== RESUME_STEPS.pr; attempt++) {
             const checksStep = STEP_NAMES.checks(attempt)
             const skipChecks = attempt === 1 && options.from === RESUME_STEPS.review
-            const checkFailures = skipChecks ? [] : await progress.track(
+            const { failures: checkFailures, flaky } = skipChecks ? { failures: [], flaky: [] } : await progress.track(
                 checksStep,
-                async () => (await failingChecks({ checks: allChecks(config), cwd: worktreePath, containerName: testContainer.containerName, timeoutMs: config.checkTimeoutMinutes * 60_000, runDir, attempt, log, progress, step: checksStep })).map(({ finding }) => finding),
-                { statusOf: (failures) => (failures.length > 0 ? STEP_STATUSES.fail : STEP_STATUSES.pass) },
+                () => runChecks({ checks: allChecks(config), retries: config.retries, cwd: worktreePath, containerName: testContainer.containerName, timeoutMs: config.checkTimeoutMinutes * 60_000, runDir, attempt, log, progress, step: checksStep }),
+                { statusOf: ({ failures }) => (failures.length > 0 ? STEP_STATUSES.fail : STEP_STATUSES.pass) },
             )
+            flakyChecks = flaky
             passedChecks = skipChecks || checkFailures.length > 0 ? [] : allChecks(config)
             proof = PROOF_SKIPPED
             if (checkFailures.length === 0 && config.container && needsProof({ proof: config.proof, changedFiles: await changedFiles({ root: repo.root, base, branch }) })) {
@@ -295,7 +297,7 @@ export async function runTicket({ repo, issueNumber, config, options, log }) {
                 log(`proof: ${proof.verdict}`)
             }
             if (checkFailures.length > 0) {
-                review = { verdict: REVIEW_VERDICTS.fail, findings: checkFailures, report: '' }
+                review = { verdict: REVIEW_VERDICTS.fail, findings: checkFailures.map(({ finding }) => finding), report: '' }
                 log(`checks: ${checkFailures.length} failing, skipping the review`)
             } else if (proof.verdict === PROOF_VERDICTS.broken) {
                 review = { verdict: REVIEW_VERDICTS.fail, findings: proof.findings.length > 0 ? proof.findings : [proof.summary], report: '' }
@@ -348,7 +350,7 @@ export async function runTicket({ repo, issueNumber, config, options, log }) {
                 }),
             { log: agentLogName('pr-body') },
         )
-        const body = prBody({ issue, body: parsePrBody(prBodyRun.structuredOutput, join(runDir, agentLogName('pr-body'))), review, reworks, implementationReport, proof, passedChecks })
+        const body = prBody({ issue, body: parsePrBody(prBodyRun.structuredOutput, join(runDir, agentLogName('pr-body'))), review, reworks, implementationReport, proof, passedChecks, flakyChecks })
         const passed = review.verdict === REVIEW_VERDICTS.pass && proof.verdict !== PROOF_VERDICTS.unproven
         const prUrl = await progress.track(STEP_NAMES.draftPr, async () => {
             const bodyPath = join(runDir, 'pr-body.md')
