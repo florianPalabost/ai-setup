@@ -1,19 +1,13 @@
-import { spawn } from 'node:child_process'
-import { constants, createWriteStream, realpathSync } from 'node:fs'
+import { constants, realpathSync } from 'node:fs'
 import { chmod, copyFile, mkdir, mkdtemp, open, readdir, rename, rm, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join, sep } from 'node:path'
-import { execArgs, killInContainer } from './container.mjs'
+import { CONTAINER_EXIT_CODES, killInContainer, spawnInContainer } from './container.mjs'
 
 const POLL_MS = 50
 const MAX_REQUEST_BYTES = 128 * 1024
 const REQUEST_NAME = /^([a-z0-9-]{1,64})\.request$/
 const CLIENT = new URL('../bin/relay-client', import.meta.url).pathname
-
-export const RELAY_EXIT_CODES = Object.freeze({
-    timedOut: 124,
-    refused: 126,
-})
 
 const relayRoot = () => join(homedir(), '.cache', 'factory')
 
@@ -79,7 +73,7 @@ export async function startRelay({ containerName, worktreePath, commands, timeou
         const request = await readRequest(path).catch(() => null)
         const cwd = request && directoryInside(root, request.cwd)
         if (!cwd || !commands.includes(request.argv[0])) {
-            await respond(id, RELAY_EXIT_CODES.refused, `factory relay: refused. Only ${commands.join(', ')} can run in the test container, from inside the worktree.`)
+            await respond(id, CONTAINER_EXIT_CODES.refused, `factory relay: refused. Only ${commands.join(', ')} can run in the test container, from inside the worktree.`)
             return
         }
         const exitCode = await execute({ containerName, id, cwd, argv: request.argv, outputPath: join(responses, `${id}.output`), timeoutMs })
@@ -118,26 +112,4 @@ export async function startRelay({ containerName, worktreePath, commands, timeou
             await rm(dir, { recursive: true, force: true })
         },
     }
-}
-
-export function spawnInContainer({ containerName, id, cwd, argv, outputPath, timeoutMs }) {
-    return new Promise((resolve) => {
-        const output = createWriteStream(outputPath)
-        const child = spawn('docker', execArgs({ name: containerName, id, cwd, argv }), { stdio: ['ignore', 'pipe', 'pipe'] })
-        let timedOut = false
-        const timer = setTimeout(() => {
-            timedOut = true
-            killInContainer({ name: containerName, id })
-        }, timeoutMs)
-        child.stdout.on('data', (chunk) => output.write(chunk))
-        child.stderr.on('data', (chunk) => output.write(chunk))
-        child.on('error', (error) => output.write(`factory relay: ${error.message}\n`))
-        child.on('close', (exitCode) => {
-            clearTimeout(timer)
-            if (timedOut) {
-                output.write(`\nfactory relay: stopped after ${Math.round(timeoutMs / 60_000)} min\n`)
-            }
-            output.end(() => resolve(timedOut ? RELAY_EXIT_CODES.timedOut : (exitCode ?? 1)))
-        })
-    })
 }

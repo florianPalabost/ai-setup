@@ -18,6 +18,14 @@ const DEFAULTS = Object.freeze({
     agentTimeoutMinutes: 60,
     checkTimeoutMinutes: 20,
     sandbox: { allowWrite: [], denyRead: [] },
+    container: null,
+})
+
+const CONTAINER_DEFAULTS = Object.freeze({
+    memory: '4g',
+    env: {},
+    mounts: [],
+    commands: ['php', 'composer'],
 })
 
 /**
@@ -36,6 +44,7 @@ export async function loadConfig(repoRoot) {
         ...fromFile,
         models: { ...DEFAULTS.models, ...fromFile.models },
         sandbox: { ...DEFAULTS.sandbox, ...fromFile.sandbox },
+        container: fromFile.container ? { ...CONTAINER_DEFAULTS, ...fromFile.container } : null,
         path,
     }
 }

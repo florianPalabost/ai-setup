@@ -5,8 +5,8 @@ import { writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { containerArgs, execArgs, killArgv } from "../factory/lib/container.mjs";
-import { RELAY_EXIT_CODES, startRelay } from "../factory/lib/relay.mjs";
+import { CONTAINER_EXIT_CODES, containerArgs, execArgs, killArgv } from "../factory/lib/container.mjs";
+import { startRelay } from "../factory/lib/relay.mjs";
 
 async function withRelay(execute, body) {
   const worktreePath = mkdtempSync(join(tmpdir(), "factory-relay-"));
@@ -56,7 +56,7 @@ test("a command run from outside the worktree is refused", async () => {
   await withRelay(async () => (executed = true), async ({ relay }) => {
     const result = await callPhp(relay, ["-v"], tmpdir());
 
-    assert.equal(result.code, RELAY_EXIT_CODES.refused);
+    assert.equal(result.code, CONTAINER_EXIT_CODES.refused);
     assert.equal(executed, false);
   });
 });
@@ -68,7 +68,7 @@ test("a command that has no stand-in is refused", async () => {
     writeFileSync(join(relay.requests, "a1.request"), `${worktreePath}\0bash\0-c\0id\0`);
     await waitFor(join(relay.env.FACTORY_RELAY, "responses", "a1.exit"));
 
-    assert.equal(readFileSync(join(relay.env.FACTORY_RELAY, "responses", "a1.exit"), "utf8").trim(), String(RELAY_EXIT_CODES.refused));
+    assert.equal(readFileSync(join(relay.env.FACTORY_RELAY, "responses", "a1.exit"), "utf8").trim(), String(CONTAINER_EXIT_CODES.refused));
     assert.equal(executed, false);
   });
 });
@@ -82,7 +82,7 @@ test("a symlinked request is refused, not followed", async () => {
     symlinkSync(target, join(relay.requests, "b2.request"));
     await waitFor(join(relay.env.FACTORY_RELAY, "responses", "b2.exit"));
 
-    assert.equal(readFileSync(join(relay.env.FACTORY_RELAY, "responses", "b2.exit"), "utf8").trim(), String(RELAY_EXIT_CODES.refused));
+    assert.equal(readFileSync(join(relay.env.FACTORY_RELAY, "responses", "b2.exit"), "utf8").trim(), String(CONTAINER_EXIT_CODES.refused));
     assert.equal(executed, false);
   });
 });

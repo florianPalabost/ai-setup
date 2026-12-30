@@ -55,8 +55,13 @@ const UNATTENDED_RULES = `# Rules
 - Read CLAUDE.md / AGENTS.md first and follow the repository's conventions.
 - Make small, focused commits in conventional commit format (\`type: description\`). Never mention AI or Claude in commit messages.`
 
+const CONTAINER_RULES = `- \`php\` and \`composer\` run in a test container with no network, so \`php artisan test\` and \`vendor/bin/pint\` work as they are. Ignore instructions to use \`docker compose exec\` or \`make worktree-run\`: Docker can't be reached from here.
+- Never run two test commands at the same time: they share files in the worktree and break each other.`
+
+const codingRules = (inContainer) => (inContainer ? `${UNATTENDED_RULES}\n${CONTAINER_RULES}` : UNATTENDED_RULES)
+
 /** The slash command must open the prompt: headless claude only expands a skill when the prompt starts with it. */
-export function implementPrompt({ issue, base, checks }) {
+export function implementPrompt({ issue, base, checks, inContainer }) {
     return `/implement
 ${ticketSection(issue)}
 
@@ -68,7 +73,7 @@ ${ticketSection(issue)}
 
 ${checksSection(checks)}
 
-${UNATTENDED_RULES}
+${codingRules(inContainer)}
 
 End with a report for the human reviewer, not a PR description:
 - **Decisions:** the rule or option you chose where the ticket left one open, and the TDD seams.
@@ -96,7 +101,7 @@ ${ticketSection(issue)}
 - \`report\`: the aggregated review as markdown, with the \`## Standards\` and \`## Spec\` sections and the one-line summary, judgement calls included.`
 }
 
-export function reworkPrompt({ issue, findings, checks }) {
+export function reworkPrompt({ issue, findings, checks, inContainer }) {
     return `${ticketSection(issue)}
 
 # Task
@@ -105,7 +110,7 @@ ${findings.map((finding, index) => `${index + 1}. ${finding}`).join('\n')}
 
 ${checksSection(checks)}
 
-${UNATTENDED_RULES}
+${codingRules(inContainer)}
 
 End with one line per finding saying how you fixed it.`
 }

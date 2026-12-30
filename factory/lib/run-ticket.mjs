@@ -3,12 +3,14 @@ import { mkdir, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { baselineCachePath, baselineChecks, failingChecks } from './checks.mjs'
 import { agentLogName, runClaude, transcriptResult, sandboxSettings, writeSandboxSettings } from './agent.mjs'
+import { containerNameFor, removeContainer, startContainer } from './container.mjs'
 import { ERROR_CODES, FactoryError, LABELS, RESUME_STEPS, REVIEW_VERDICTS, branchForIssue } from './constants.mjs'
 import { RUN_STEP, STEP_NAMES, STEP_STATUSES, issueRunsDir, latestRun, progressRecorder } from './progress.mjs'
 import { commentOnIssue, createDraftPr, editPrBody, findOpenPrForBranch, swapLabels, viewIssue } from './github.mjs'
 import { CODING_DISALLOWED_TOOLS, PR_BODY_ALLOWED_TOOLS, PR_BODY_SCHEMA, REVIEW_ALLOWED_TOOLS, REVIEW_SCHEMA, implementPrompt, prBodyPrompt, reviewPrompt, reworkPrompt } from './prompts.mjs'
 import { writeWatchLog } from './session.mjs'
-import { runShellCommand } from './shell.mjs'
+import { startRelay } from './relay.mjs'
+import { runSetup } from './setup.mjs'
 import { promptToReachOrigin, commitsAhead, prepareWorktree, pushBranch, worktreePathFor } from './worktree.mjs'
 
 const READ_ONLY_PERMISSION_MODE = 'dontAsk'
@@ -51,13 +53,28 @@ async function setUpWorktree({ repo, path, branch, config, log, progress }) {
         log('reusing the existing worktree')
         return
     }
-    await progress.track(STEP_NAMES.setup, async () => {
-        for (const command of config.setup) {
-            log(`setup: ${command}`)
-            await progress.record({ step: STEP_NAMES.setup, status: STEP_STATUSES.running, detail: command })
-            await runShellCommand(command, { cwd: path, key: 'setup' })
-        }
-    })
+    await progress.track(STEP_NAMES.setup, () => runSetup({ config, cwd: path, gitDir: repo.gitDir, log, progress, step: STEP_NAMES.setup }))
+}
+
+/** The agents' `php` and `composer` become stand-ins that ask the relay, because the sandbox can't reach Docker. */
+async function startTestContainer({ repo, issueNumber, worktreePath, config }) {
+    if (!config.container) {
+        return { containerName: null, agentEnv: {}, allowWrite: [], stop: async () => {} }
+    }
+
+    const containerName = containerNameFor(issueNumber)
+    await startContainer({ name: containerName, worktreePath, gitDir: repo.gitDir, container: config.container })
+    const relay = await startRelay({ containerName, worktreePath, commands: config.container.commands, timeoutMs: config.checkTimeoutMinutes * 60_000 })
+
+    return {
+        containerName,
+        agentEnv: { ...config.container.env, ...relay.env, PATH: `${relay.bin}:${process.env.PATH}` },
+        allowWrite: [relay.requests],
+        async stop() {
+            await relay.stop()
+            await removeContainer(containerName)
+        },
+    }
 }
 
 async function requireNoLiveRun(repo, issueNumber) {
@@ -122,7 +139,7 @@ export async function runTicket({ repo, issueNumber, config, options, log }) {
     const branch = branchForIssue(issue.number)
     const worktreePath = worktreePathFor(repo.root, issue.number)
     const runDir = join(repo.gitDir, 'factory', `issue-${issue.number}`, new Date().toISOString().replace(/[:.]/g, '-'))
-    const settings = sandboxSettings({ worktreePath, gitDir: repo.gitDir, extraAllowWrite: config.sandbox.allowWrite, extraDenyRead: config.sandbox.denyRead })
+    const settingsWith = (allowWrite) => sandboxSettings({ worktreePath, gitDir: repo.gitDir, extraAllowWrite: [...config.sandbox.allowWrite, ...allowWrite], extraDenyRead: config.sandbox.denyRead })
 
     log(`#${issue.number} ${issue.title}`)
     log(`branch ${branch} · worktree ${worktreePath}`)
@@ -136,7 +153,7 @@ export async function runTicket({ repo, issueNumber, config, options, log }) {
     }
     if (options.dryRun) {
         log(`dry run: would label ${LABELS.working}, run the checks on ${base} once per base commit, set up the worktree (${config.setup.length} setup command(s)), /implement with ${config.models.implement}, run ${config.checks.length} check(s) and /matt-code-review with ${config.models.review} (≤${config.maxReworks} rework), push, write the body with /pr (${config.models.pr}) and open a draft PR into ${base}`)
-        log(options.sandbox ? `srt settings:\n${JSON.stringify(settings, null, 2)}` : 'no sandbox: claude runs directly on the host')
+        log(options.sandbox ? `srt settings:\n${JSON.stringify(settingsWith([]), null, 2)}` : 'no sandbox: claude runs directly on the host')
 
         return { dryRun: true }
     }
@@ -153,6 +170,7 @@ export async function runTicket({ repo, issueNumber, config, options, log }) {
     await swapLabels(issue, { add: [LABELS.working], remove: [LABELS.ready, LABELS.done, LABELS.human] }, { cwd })
 
     const watchLog = writeWatchLog({ repo, issueNumber: issue.number, runDir })
+    let testContainer = null
     try {
         if (options.from) {
             log(`continuing from ${options.from} in the existing worktree`)
@@ -163,13 +181,14 @@ export async function runTicket({ repo, issueNumber, config, options, log }) {
             await setUpWorktree({ repo, path: worktreePath, branch, config, log, progress })
         }
 
+        testContainer = await startTestContainer({ repo, issueNumber: issue.number, worktreePath, config })
         let settingsPath = null
         if (options.sandbox) {
             settingsPath = join(runDir, 'srt-settings.json')
-            await writeSandboxSettings(settingsPath, settings)
+            await writeSandboxSettings(settingsPath, settingsWith(testContainer.allowWrite))
         }
         log(`run logs in ${runDir}`)
-        const agentRun = (name, fields) => runClaude({ cwd: worktreePath, settingsPath, timeoutMinutes: config.agentTimeoutMinutes, logPath: join(runDir, agentLogName(name)), ...fields })
+        const agentRun = (name, fields) => runClaude({ cwd: worktreePath, env: testContainer.agentEnv, settingsPath, timeoutMinutes: config.agentTimeoutMinutes, logPath: join(runDir, agentLogName(name)), ...fields })
 
         let implementationReport
         if (options.from) {
@@ -178,7 +197,7 @@ export async function runTicket({ repo, issueNumber, config, options, log }) {
             log(`implementing with ${config.models.implement}…`)
             const implementation = await progress.track(
                 STEP_NAMES.implement,
-                () => agentRun('implement', { prompt: implementPrompt({ issue, base, checks: config.checks }), model: config.models.implement, permissionMode: config.permissionMode, disallowedTools: CODING_DISALLOWED_TOOLS }),
+                () => agentRun('implement', { prompt: implementPrompt({ issue, base, checks: config.checks, inContainer: Boolean(config.container) }), model: config.models.implement, permissionMode: config.permissionMode, disallowedTools: CODING_DISALLOWED_TOOLS }),
                 { log: agentLogName('implement') },
             )
             implementationReport = implementation.result
@@ -199,7 +218,7 @@ export async function runTicket({ repo, issueNumber, config, options, log }) {
             const checksStep = STEP_NAMES.checks(attempt)
             const checkFailures = attempt === 1 && options.from === RESUME_STEPS.review ? [] : await progress.track(
                 checksStep,
-                async () => (await failingChecks({ checks: config.checks, cwd: worktreePath, timeoutMs: config.checkTimeoutMinutes * 60_000, runDir, attempt, log, progress, step: checksStep })).map(({ finding }) => finding),
+                async () => (await failingChecks({ checks: config.checks, cwd: worktreePath, containerName: testContainer.containerName, timeoutMs: config.checkTimeoutMinutes * 60_000, runDir, attempt, log, progress, step: checksStep })).map(({ finding }) => finding),
                 { statusOf: (failures) => (failures.length > 0 ? STEP_STATUSES.fail : STEP_STATUSES.pass) },
             )
             if (checkFailures.length > 0) {
@@ -233,7 +252,7 @@ export async function runTicket({ repo, issueNumber, config, options, log }) {
             log(`rework ${reworks}/${config.maxReworks} with ${config.models.implement}…`)
             await progress.track(
                 STEP_NAMES.rework(reworks, config.maxReworks),
-                () => agentRun(`rework-${reworks}`, { prompt: reworkPrompt({ issue, findings: review.findings, checks: config.checks }), model: config.models.implement, permissionMode: config.permissionMode, disallowedTools: CODING_DISALLOWED_TOOLS }),
+                () => agentRun(`rework-${reworks}`, { prompt: reworkPrompt({ issue, findings: review.findings, checks: config.checks, inContainer: Boolean(config.container) }), model: config.models.implement, permissionMode: config.permissionMode, disallowedTools: CODING_DISALLOWED_TOOLS }),
                 { log: agentLogName(`rework-${reworks}`) },
             )
         }
@@ -277,6 +296,7 @@ export async function runTicket({ repo, issueNumber, config, options, log }) {
         await finishRun(STEP_STATUSES.error, error.message).catch(() => {})
         throw error
     } finally {
+        await testContainer?.stop()
         watchLog.stop()
         await watchLog.done
     }

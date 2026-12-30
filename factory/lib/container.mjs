@@ -1,15 +1,28 @@
-import { realpathSync } from 'node:fs'
+import { spawn } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import { createWriteStream, realpathSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
+import { homedir } from 'node:os'
 import { ERROR_CODES, FactoryError } from './constants.mjs'
 import { run } from './shell.mjs'
 
 /** Runs `$@` in its own session and leaves its group id behind, so a cancelled command can be killed from outside: killing `docker exec` leaves the command running. */
 const RUN_IN_OWN_GROUP = 'exec setsid --wait sh -c \'echo $$ > "$0"; exec "$@"\' "$0" "$@"'
 
+export const CONTAINER_EXIT_CODES = Object.freeze({
+    timedOut: 124,
+    refused: 126,
+})
+
 const groupFile = (id) => `/tmp/factory-${id}.pid`
+
+const expandHome = (path) => path.replace(/^~(?=\/)/, homedir())
 
 const userSpec = () => `${process.getuid()}:${process.getgid()}`
 
 export const containerNameFor = (issueNumber) => `factory-issue-${issueNumber}`
+
+export const baselineContainerName = (sha) => `factory-baseline-${sha.slice(0, 12)}`
 
 /** The worktree and the git directory keep their host paths, since a worktree's `.git` file points at an absolute path. */
 export function containerArgs({ name, image, worktreePath, gitDir, memory, env, mounts }) {
@@ -25,7 +38,7 @@ export function containerArgs({ name, image, worktreePath, gitDir, memory, env, 
         ...Object.entries(env).flatMap(([key, value]) => ['--env', `${key}=${value}`]),
         '--volume', `${worktreePath}:${worktreePath}`,
         '--volume', `${gitDir}:${gitDir}:ro`,
-        ...mounts.flatMap((mount) => ['--volume', `${mount}:ro`]),
+        ...mounts.flatMap((mount) => ['--volume', `${expandHome(mount)}:ro`]),
         '--workdir', worktreePath,
         '--entrypoint', 'sleep',
         image, 'infinity',
@@ -41,6 +54,19 @@ export async function startContainer({ name, worktreePath, gitDir, container }) 
     }
 }
 
+/** Setup needs the network to download packages, so it runs in a container of its own that is removed afterwards. */
+export const setupArgs = ({ worktreePath, gitDir, container, commandLine }) => [
+    'run', '--rm', '--init',
+    '--user', userSpec(),
+    '--env', 'HOME=/tmp',
+    ...Object.entries(container.env).flatMap(([key, value]) => ['--env', `${key}=${value}`]),
+    '--volume', `${worktreePath}:${worktreePath}`,
+    '--volume', `${gitDir}:${gitDir}:ro`,
+    '--workdir', worktreePath,
+    '--entrypoint', 'sh',
+    container.image, '-c', commandLine,
+]
+
 export const removeContainer = (name) => run('docker', ['rm', '--force', name]).catch(() => {})
 
 export const execArgs = ({ name, id, cwd, argv }) => ['exec', '--workdir', cwd, name, 'sh', '-c', RUN_IN_OWN_GROUP, groupFile(id), ...argv]
@@ -48,3 +74,31 @@ export const execArgs = ({ name, id, cwd, argv }) => ['exec', '--workdir', cwd, 
 export const killArgv = (id) => ['sh', '-c', 'kill -KILL "-$(cat "$0")"', groupFile(id)]
 
 export const killInContainer = ({ name, id }) => run('docker', ['exec', name, ...killArgv(id)]).catch(() => {})
+
+export function spawnInContainer({ containerName, id, cwd, argv, outputPath, timeoutMs }) {
+    return new Promise((resolve) => {
+        const output = createWriteStream(outputPath)
+        const child = spawn('docker', execArgs({ name: containerName, id, cwd, argv }), { stdio: ['ignore', 'pipe', 'pipe'] })
+        let timedOut = false
+        const timer = setTimeout(() => {
+            timedOut = true
+            killInContainer({ name: containerName, id })
+        }, timeoutMs)
+        child.stdout.on('data', (chunk) => output.write(chunk))
+        child.stderr.on('data', (chunk) => output.write(chunk))
+        child.on('error', (error) => output.write(`factory: ${error.message}\n`))
+        child.on('close', (exitCode) => {
+            clearTimeout(timer)
+            if (timedOut) {
+                output.write(`\nfactory: stopped after ${Math.round(timeoutMs / 60_000)} min\n`)
+            }
+            output.end(() => resolve(timedOut ? CONTAINER_EXIT_CODES.timedOut : (exitCode ?? 1)))
+        })
+    })
+}
+
+export async function runCheckInContainer(commandLine, { containerName, cwd, timeoutMs, outputPath }) {
+    const exitCode = await spawnInContainer({ containerName, id: `check-${randomUUID()}`, cwd, argv: ['sh', '-c', commandLine], outputPath, timeoutMs })
+
+    return { passed: exitCode === 0, output: await readFile(outputPath, 'utf8') }
+}

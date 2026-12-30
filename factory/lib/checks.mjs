@@ -1,8 +1,10 @@
 import { existsSync } from 'node:fs'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { baselineContainerName, removeContainer, runCheckInContainer, startContainer } from './container.mjs'
 import { STEP_STATUSES } from './progress.mjs'
-import { runCheckCommand, runShellCommand } from './shell.mjs'
+import { runCheckCommand } from './shell.mjs'
+import { runSetup } from './setup.mjs'
 import { addDetachedWorktree, baselineWorktreePathFor, fetchBase, removeWorktree } from './worktree.mjs'
 
 const CHECK_OUTPUT_TAIL_LINES = 40
@@ -12,13 +14,14 @@ const tail = (text, lines) => text.trimEnd().split('\n').slice(-lines).join('\n'
 /**
  * @returns {Promise<{ command: string, finding: string }[]>} one entry per failing check
  */
-export async function failingChecks({ checks, cwd, timeoutMs, runDir, attempt, log, progress, step }) {
+export async function failingChecks({ checks, cwd, containerName = null, timeoutMs, runDir, attempt, log, progress, step }) {
     const failures = []
     for (const [index, command] of checks.entries()) {
         log(`check: ${command}`)
         await progress.record({ step, status: STEP_STATUSES.running, detail: command })
-        const { passed, output } = await runCheckCommand(command, { cwd, timeoutMs })
-        await writeFile(join(runDir, `checks-${attempt}-${index + 1}.log`), `$ ${command}\n\n${output}`)
+        const logPath = join(runDir, `checks-${attempt}-${index + 1}.log`)
+        const { passed, output } = containerName ? await runCheckInContainer(command, { containerName, cwd, timeoutMs, outputPath: logPath }) : await runCheckCommand(command, { cwd, timeoutMs })
+        await writeFile(logPath, `$ ${command}\n\n${output}`)
         if (!passed) {
             failures.push({ command, finding: `Automated check \`${command}\` fails. Last lines of its output:\n\`\`\`\n${tail(output, CHECK_OUTPUT_TAIL_LINES)}\n\`\`\`` })
         }
@@ -54,15 +57,18 @@ export async function baselineChecks({ repo, config, runDir, log, progress, step
     const path = baselineWorktreePathFor(repo.root, sha)
     log(`baseline: checking origin/${config.baseBranch} (${sha.slice(0, 7)}) in ${path}`)
     await addDetachedWorktree({ root: repo.root, path, ref: sha })
+    const containerName = config.container ? baselineContainerName(sha) : null
     let failures
     try {
-        for (const command of config.setup) {
-            log(`baseline setup: ${command}`)
-            await progress.record({ step, status: STEP_STATUSES.running, detail: command })
-            await runShellCommand(command, { cwd: path, key: 'setup' })
+        await runSetup({ config, cwd: path, gitDir: repo.gitDir, log, progress, step })
+        if (containerName) {
+            await startContainer({ name: containerName, worktreePath: path, gitDir: repo.gitDir, container: config.container })
         }
-        failures = await failingChecks({ checks: config.checks, cwd: path, timeoutMs: config.checkTimeoutMinutes * 60_000, runDir, attempt: 'baseline', log, progress, step })
+        failures = await failingChecks({ checks: config.checks, cwd: path, containerName, timeoutMs: config.checkTimeoutMinutes * 60_000, runDir, attempt: 'baseline', log, progress, step })
     } finally {
+        if (containerName) {
+            await removeContainer(containerName)
+        }
         await removeWorktree({ root: repo.root, path })
     }
 
