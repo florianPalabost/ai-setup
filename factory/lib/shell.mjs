@@ -73,9 +73,9 @@ export function runUntilInterrupted(commandLine, { cwd, key }) {
             process.off('SIGINT', onInterrupt)
             reject(new FactoryError(ERROR_CODES.commandFailed, `${commandLine}: ${error.message}`))
         })
-        child.on('close', (exitCode) => {
+        child.on('close', (exitCode, signal) => {
             process.off('SIGINT', onInterrupt)
-            if (exitCode !== 0 && !interrupted) {
+            if (exitCode !== 0 && !interrupted && signal !== 'SIGINT') {
                 reject(commandFailed(key, exitCode, commandLine))
                 return
             }

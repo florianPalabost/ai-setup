@@ -229,7 +229,7 @@ test("a serve that fails on its own reports command_failed", (t) => {
 
 test("Ctrl+C on serve leaves the stack up and factory up exits 0", { timeout: 10_000 }, async (t) => {
   // Arrange
-  const repo = makeRepo({ ...STACK_CONFIG, serve: 'echo serve >> "$CALLS"; sleep 30' }, { worktrees: [7] });
+  const repo = makeRepo({ ...STACK_CONFIG, serve: 'echo serve >> "$CALLS"; exec sleep 30' }, { worktrees: [7] });
   t.after(() => rmSync(repo.dir, { recursive: true, force: true }));
   const child = spawn(process.execPath, [FACTORY, "up", "7", "--repo", repo.root], { env: repo.env, detached: true });
   let output = "";
