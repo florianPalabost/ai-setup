@@ -13,13 +13,14 @@ const DEFAULTS = Object.freeze({
     down: [],
     serve: '',
     standardsFile: 'CODING_STANDARDS.md',
-    models: { implement: 'opus', review: 'sonnet', pr: 'sonnet' },
+    models: { implement: 'opus', review: 'sonnet', pr: 'sonnet', proof: 'sonnet' },
     permissionMode: 'auto',
     maxReworks: 2,
     agentTimeoutMinutes: 60,
     checkTimeoutMinutes: 20,
     sandbox: { allowWrite: [], denyRead: [] },
     container: null,
+    proof: null,
 })
 
 const CONTAINER_DEFAULTS = Object.freeze({
@@ -54,7 +55,6 @@ export async function loadConfig(repoRoot, path = join(repoRoot, CONFIG_FILE)) {
         sandbox: { ...DEFAULTS.sandbox, ...fromFile.sandbox },
         container: fromFile.container ? { ...CONTAINER_DEFAULTS, ...fromFile.container } : null,
         proof: fromFile.proof ? { ...PROOF_DEFAULTS, ...fromFile.proof } : null,
-        plan: { ...DEFAULTS.plan, ...fromFile.plan },
         path,
     }
 }

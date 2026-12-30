@@ -1,3 +1,4 @@
+import { dirname } from 'node:path'
 import { FACTORY_LABELS, LABELS, branchForIssue } from './constants.mjs'
 import { run } from './shell.mjs'
 
@@ -52,20 +53,29 @@ export async function listReadyIssues({ cwd }) {
     }))
 }
 
-export async function findOpenPrForBranch(branch, { cwd }) {
-    const prs = await ghJson(['pr', 'list', '--head', branch, '--state', 'open', '--json', 'number,url,isDraft'], { cwd })
+const PR_URL = /https:\/\/\S+\/pull\/\d+/
 
-    return prs[0] ?? null
+/** Runs in the body file's folder: the images it refers to are relative to it. */
+const bodyArgs = ({ bodyPath, attachments }) => ['--body-file', bodyPath, ...attachments.flatMap((path) => ['--attach', path])]
+
+/** Opens the branch's PR, or updates the one already open. A draft means it needs a human before it can be merged. */
+export async function publishPr({ repoUrl, base, branch, title, bodyPath, attachments = [], draft }) {
+    const options = { cwd: dirname(bodyPath) }
+    const [existing] = await ghJson(['pr', 'list', '--repo', repoUrl, '--head', branch, '--state', 'open', '--json', 'number,url,isDraft'], options)
+    if (!existing) {
+        const output = await gh(['pr', 'create', '--repo', repoUrl, ...(draft ? ['--draft'] : []), '--base', base, '--head', branch, '--title', title, ...bodyArgs({ bodyPath, attachments })], options)
+
+        return output.match(PR_URL)[0]
+    }
+    await gh(['pr', 'edit', existing.url, ...bodyArgs({ bodyPath, attachments })], options)
+    if (existing.isDraft !== draft) {
+        await gh(['pr', 'ready', existing.url, ...(draft ? ['--undo'] : [])], options)
+    }
+
+    return existing.url
 }
 
-export const editPrBody = (prNumber, body, { cwd }) =>
-    gh(['pr', 'edit', String(prNumber), '--body-file', '-'], { cwd, input: body })
-
-export async function createDraftPr({ base, branch, title, body }, { cwd }) {
-    const output = await gh(['pr', 'create', '--draft', '--base', base, '--head', branch, '--title', title, '--body-file', '-'], { cwd, input: body })
-
-    return output.trim().split('\n').pop()
-}
+export const repoUrlOf = (issue) => issue.url.replace(/\/issues\/\d+$/, '')
 
 export async function ensureFactoryLabels({ cwd }) {
     for (const label of FACTORY_LABELS) {

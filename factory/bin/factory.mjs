@@ -2,7 +2,7 @@
 import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
-import { batchReport, nextTimeAt, refusedTickets, runBatch } from '../lib/batch.mjs'
+import { MAX_FAILURES_IN_A_ROW, batchReport, nextTimeAt, refusedTickets, runBatch } from '../lib/batch.mjs'
 import { cleanMergedWorktrees } from '../lib/cleanup.mjs'
 import { allChecks, loadConfig } from '../lib/config.mjs'
 import { ERROR_CODES, FACTORY_LABELS, FactoryError, LABELS, RESUME_STEPS, SYSTEM_ERROR_CODES } from '../lib/constants.mjs'
@@ -24,7 +24,7 @@ Usage:
   factory status [--json]         tickets the factory tracks, with their PRs and latest run
   factory run <issue> [options]   implement → review → draft PR for one ticket (--from <step> to continue one)
   factory next [options]          run the oldest unblocked ${LABELS.ready} ticket
-  factory batch <issue>... [options]   run several tickets in order; stops after 2 failures in a row
+  factory batch <issue>... [options]   run several tickets in order; stops after ${MAX_FAILURES_IN_A_ROW} failures in a row
                               --max <n> runs at most n, --until <HH:MM> starts none after that time
   factory watch <issue>           follow the ticket's latest run: steps and the agent's transcript
   factory resume <issue>          open Claude on the run's last coding session, in the worktree
@@ -259,6 +259,9 @@ async function main() {
         const missing = [...REQUIRED_TOOLS, ...(runOptions.options.sandbox ? SANDBOX_TOOLS : [])].filter((tool) => !hasCommand(tool))
         if (missing.length > 0) {
             throw new FactoryError(ERROR_CODES.missingTool, `missing: ${missing.join(', ')} (run factory doctor, or pass --no-sandbox)`)
+        }
+        if (config.container && !succeeds('docker', ['image', 'inspect', config.container.image])) {
+            throw new FactoryError(ERROR_CODES.containerFailed, `Docker isn't running, or the image ${config.container.image} isn't built (run factory doctor)`)
         }
     }
 

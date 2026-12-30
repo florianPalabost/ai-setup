@@ -1,18 +1,19 @@
 import { existsSync } from 'node:fs'
-import { mkdir, readdir } from 'node:fs/promises'
+import { mkdir, readdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { baselineCachePath, baselineChecks, failingChecks } from './checks.mjs'
 import { agentLogName, runClaude, transcriptResult, sandboxSettings, writeSandboxSettings } from './agent.mjs'
 import { allChecks } from './config.mjs'
 import { containerNameFor, removeContainer, startContainer } from './container.mjs'
-import { ERROR_CODES, FactoryError, LABELS, AXIS_STATUSES, RESUME_STEPS, REVIEW_AXES, REVIEW_VERDICTS, branchForIssue } from './constants.mjs'
+import { ERROR_CODES, FactoryError, LABELS, AXIS_STATUSES, PROOF_VERDICTS, RESUME_STEPS, REVIEW_AXES, REVIEW_VERDICTS, branchForIssue } from './constants.mjs'
 import { RUN_STEP, STEP_NAMES, STEP_STATUSES, issueRunsDir, latestRun, progressRecorder } from './progress.mjs'
-import { commentOnIssue, createDraftPr, editPrBody, findOpenPrForBranch, swapLabels, viewIssue } from './github.mjs'
-import { CODING_DISALLOWED_TOOLS, PR_BODY_ALLOWED_TOOLS, PR_BODY_SCHEMA, REVIEW_ALLOWED_TOOLS, REVIEW_SCHEMA, implementPrompt, prBodyPrompt, reviewPrompt, reworkPrompt } from './prompts.mjs'
+import { commentOnIssue, publishPr, repoUrlOf, swapLabels, viewIssue } from './github.mjs'
+import { CODING_DISALLOWED_TOOLS, PROOF_ALLOWED_TOOLS, PROOF_SCHEMA, PR_BODY_ALLOWED_TOOLS, PR_BODY_SCHEMA, REVIEW_ALLOWED_TOOLS, REVIEW_SCHEMA, implementPrompt, prBodyPrompt, proofPrompt, reviewPrompt, reworkPrompt } from './prompts.mjs'
 import { writeWatchLog } from './session.mjs'
+import { PROOF_SKIPPED, collectScreenshots, needsProof, parseProof, proofSection, startProofApp } from './proof.mjs'
 import { startRelay } from './relay.mjs'
 import { runSetup } from './setup.mjs'
-import { promptToReachOrigin, commitsAhead, prepareWorktree, pushBranch, worktreePathFor } from './worktree.mjs'
+import { promptToReachOrigin, changedFiles, commitsAhead, prepareWorktree, pushBranch, trackedChanges, worktreePathFor } from './worktree.mjs'
 
 const READ_ONLY_PERMISSION_MODE = 'dontAsk'
 
@@ -115,13 +116,42 @@ function reviewHeader(review, reworks) {
     return `Automated review: ${review.verdict}${reworks > 0 ? ` after ${reworks} rework run(s)` : ''}`
 }
 
-function prBody({ issue, body, review, reworks, implementationReport }) {
+/** Tries the change in the running app. An app that can't start is the factory's problem, not the ticket's, so it hands over instead of asking for a rework. */
+async function proveChange({ repo, issue, config, worktreePath, base, runDir, attempt, runAgent, log }) {
+    const logName = `proof-${attempt}`
+    let app
+    try {
+        app = await startProofApp({ repo, issueNumber: issue.number, worktreePath, config, runDir })
+    } catch (error) {
+        log(`proof: ${error.message}`)
+
+        return { ...PROOF_SKIPPED, verdict: PROOF_VERDICTS.unproven, summary: `The app couldn't be started, so nobody has seen this change work: ${error.message}` }
+    }
+    try {
+        const proofRun = await runAgent(logName, app, { prompt: proofPrompt({ issue, base, proof: config.proof }), model: config.models.proof, permissionMode: READ_ONLY_PERMISSION_MODE, allowedTools: PROOF_ALLOWED_TOOLS, jsonSchema: PROOF_SCHEMA })
+        const proof = parseProof(proofRun.structuredOutput, join(runDir, agentLogName(logName)))
+        const changes = await trackedChanges(worktreePath)
+        if (changes !== '') {
+            throw new FactoryError(ERROR_CODES.invalidProof, `the proof changed the branch's files, so it can't be trusted:\n${changes}`)
+        }
+
+        return { ...proof, screenshots: await collectScreenshots({ worktreePath, runDir, screenshots: proof.screenshots }) }
+    } finally {
+        await app.stop()
+    }
+}
+
+const checksSection = (checks) => `<details>\n<summary>${checks.length} checks passed on this machine</summary>\n\n${checks.map((check) => `- \`${check}\``).join('\n')}\n</details>`
+
+function prBody({ issue, body, review, reworks, implementationReport, proof, passedChecks }) {
     return [
         `Closes #${issue.number}`,
         body,
+        proofSection(proof),
+        passedChecks.length > 0 ? checksSection(passedChecks) : '',
         `<details>\n<summary>${reviewHeader(review, reworks)}</summary>\n\n${review.report || review.findings.map((finding) => `- ${finding}`).join('\n')}\n</details>`,
         `<details>\n<summary>Implementer's report</summary>\n\n${implementationReport}\n</details>`,
-    ].join('\n\n')
+    ].filter(Boolean).join('\n\n')
 }
 
 export async function runTicket({ repo, issueNumber, config, options, log }) {
@@ -152,12 +182,12 @@ export async function runTicket({ repo, issueNumber, config, options, log }) {
         await requireWorkToContinue({ repo, issueNumber: issue.number, path: worktreePath, base, branch })
     }
     if (options.dryRun && options.from) {
-        log(`dry run: would label ${LABELS.working} and continue from ${options.from} in the existing worktree, then push, write the body with /pr (${config.models.pr}) and open or update the draft PR into ${base}`)
+        log(`dry run: would label ${LABELS.working} and continue from ${options.from} in the existing worktree, then push, write the body with /pr (${config.models.pr}) and open or update the PR into ${base}`)
 
         return { dryRun: true }
     }
     if (options.dryRun) {
-        log(`dry run: would label ${LABELS.working}, run the checks on ${base} once per base commit, set up the worktree (${config.setup.length} setup command(s)), /implement with ${config.models.implement}, run ${config.checks.length} check(s) and /matt-code-review with ${config.models.review} (≤${config.maxReworks} rework), push, write the body with /pr (${config.models.pr}) and open a draft PR into ${base}`)
+        log(`dry run: would label ${LABELS.working}, run the checks on ${base} once per base commit, set up the worktree (${config.setup.length} setup command(s)), /implement with ${config.models.implement}, run ${allChecks(config).length} check(s) and /matt-code-review with ${config.models.review} (≤${config.maxReworks} rework), push, write the body with /pr (${config.models.pr}) and open a PR into ${base}`)
         log(options.sandbox ? `srt settings:\n${JSON.stringify(settingsWith([]), null, 2)}` : 'no sandbox: claude runs directly on the host')
 
         return { dryRun: true }
@@ -193,7 +223,20 @@ export async function runTicket({ repo, issueNumber, config, options, log }) {
             await writeSandboxSettings(settingsPath, settingsWith(testContainer.allowWrite))
         }
         log(`run logs in ${runDir}`)
-        const agentRun = (name, fields) => runClaude({ cwd: worktreePath, env: testContainer.agentEnv, settingsPath, timeoutMinutes: config.agentTimeoutMinutes, logPath: join(runDir, agentLogName(name)), ...fields })
+        const agentRun = async (name, fields) => {
+            return runInSandbox(name, testContainer.agentEnv, settingsPath, fields)
+        }
+        const runInSandbox = (name, env, settings, fields) => runClaude({ cwd: worktreePath, env, settingsPath: settings, timeoutMinutes: config.agentTimeoutMinutes, logPath: join(runDir, agentLogName(name)), ...fields })
+
+        const proofAgentRun = async (name, app, fields) => {
+            let proofSettingsPath = null
+            if (options.sandbox) {
+                proofSettingsPath = join(runDir, 'srt-proof-settings.json')
+                await writeSandboxSettings(proofSettingsPath, settingsWith(app.allowWrite))
+            }
+
+            return runInSandbox(name, app.agentEnv, proofSettingsPath, fields)
+        }
 
         let implementationReport
         if (options.from) {
@@ -219,16 +262,32 @@ export async function runTicket({ repo, issueNumber, config, options, log }) {
 
         let review = options.from === RESUME_STEPS.pr ? { verdict: NOT_REVIEWED, findings: [], report: `Not reviewed: the run was continued with --from ${RESUME_STEPS.pr}.` } : null
         let reworks = 0
+        let proof = PROOF_SKIPPED
+        let passedChecks = []
         for (let attempt = 1; options.from !== RESUME_STEPS.pr; attempt++) {
             const checksStep = STEP_NAMES.checks(attempt)
-            const checkFailures = attempt === 1 && options.from === RESUME_STEPS.review ? [] : await progress.track(
+            const skipChecks = attempt === 1 && options.from === RESUME_STEPS.review
+            const checkFailures = skipChecks ? [] : await progress.track(
                 checksStep,
                 async () => (await failingChecks({ checks: allChecks(config), cwd: worktreePath, containerName: testContainer.containerName, timeoutMs: config.checkTimeoutMinutes * 60_000, runDir, attempt, log, progress, step: checksStep })).map(({ finding }) => finding),
                 { statusOf: (failures) => (failures.length > 0 ? STEP_STATUSES.fail : STEP_STATUSES.pass) },
             )
+            passedChecks = skipChecks || checkFailures.length > 0 ? [] : allChecks(config)
+            proof = PROOF_SKIPPED
+            if (checkFailures.length === 0 && config.container && needsProof({ proof: config.proof, changedFiles: await changedFiles({ root: repo.root, base, branch }) })) {
+                log(`trying the change in the running app on ${config.models.proof} (attempt ${attempt})…`)
+                proof = await progress.track(STEP_NAMES.proof(attempt), () => proveChange({ repo, issue, config, worktreePath, base, runDir, attempt, runAgent: proofAgentRun, log }), {
+                    log: agentLogName(`proof-${attempt}`),
+                    statusOf: ({ verdict }) => (verdict === PROOF_VERDICTS.proven ? STEP_STATUSES.pass : STEP_STATUSES.fail),
+                })
+                log(`proof: ${proof.verdict}`)
+            }
             if (checkFailures.length > 0) {
                 review = { verdict: REVIEW_VERDICTS.fail, findings: checkFailures, report: '' }
                 log(`checks: ${checkFailures.length} failing, skipping the review`)
+            } else if (proof.verdict === PROOF_VERDICTS.broken) {
+                review = { verdict: REVIEW_VERDICTS.fail, findings: proof.findings.length > 0 ? proof.findings : [proof.summary], report: '' }
+                log('the change is broken in the running app, skipping the review')
             } else {
                 log(`reviewing with /matt-code-review on ${config.models.review} (attempt ${attempt})…`)
                 const logName = `review-${attempt}`
@@ -277,22 +336,20 @@ export async function runTicket({ repo, issueNumber, config, options, log }) {
                 }),
             { log: agentLogName('pr-body') },
         )
-        const body = prBody({ issue, body: parsePrBody(prBodyRun.structuredOutput, join(runDir, agentLogName('pr-body'))), review, reworks, implementationReport })
+        const body = prBody({ issue, body: parsePrBody(prBodyRun.structuredOutput, join(runDir, agentLogName('pr-body'))), review, reworks, implementationReport, proof, passedChecks })
+        const passed = review.verdict === REVIEW_VERDICTS.pass && proof.verdict !== PROOF_VERDICTS.unproven
         const prUrl = await progress.track(STEP_NAMES.draftPr, async () => {
-            const existingPr = await findOpenPrForBranch(branch, { cwd })
-            if (existingPr) {
-                await editPrBody(existingPr.number, body, { cwd })
-            }
+            const bodyPath = join(runDir, 'pr-body.md')
+            await writeFile(bodyPath, body)
 
-            return existingPr?.url ?? createDraftPr({ base, branch, title: issue.title, body }, { cwd })
+            return publishPr({ repoUrl: repoUrlOf(issue), base, branch, title: issue.title, bodyPath, attachments: proof.screenshots.map(({ path }) => path), draft: !passed })
         })
-        const report = `**${reviewHeader(review, reworks)}**${review.findings.length ? `\n\n${review.findings.map((finding) => `- ${finding}`).join('\n')}` : ''}`
+        const report = `**${reviewHeader(review, reworks)}**${proof.verdict === PROOF_VERDICTS.unproven ? `\n\nNot seen working in the app: ${proof.summary}` : ''}${review.findings.length ? `\n\n${review.findings.map((finding) => `- ${finding}`).join('\n')}` : ''}`
 
-        const passed = review.verdict === REVIEW_VERDICTS.pass
         await commentOnIssue(issue.number, `Factory run finished: ${prUrl}\n\n${report}`, { cwd })
         await swapLabels(issue, { add: [passed ? LABELS.done : LABELS.human], remove: [LABELS.working] }, { cwd })
         await finishRun(passed ? LABELS.done : LABELS.human, prUrl)
-        log(`${passed ? 'done' : review.verdict === NOT_REVIEWED ? 'not reviewed, handed to a human' : 'review still failing, handed to a human'}: ${prUrl}`)
+        log(`${passed ? 'done' : review.verdict === NOT_REVIEWED ? 'not reviewed, handed to a human' : proof.verdict === PROOF_VERDICTS.unproven ? 'not seen working in the app, handed to a human' : 'review still failing, handed to a human'}: ${prUrl}`)
 
         return { outcome: passed ? LABELS.done : LABELS.human, prUrl }
     } catch (error) {

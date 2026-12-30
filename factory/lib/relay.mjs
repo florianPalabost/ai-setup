@@ -42,9 +42,10 @@ function directoryInside(root, cwd) {
 /**
  * Lets a sandboxed agent run commands in the test container without reaching Docker.
  * `requests` is the only directory the agent may write; it can read `responses` but not write there.
+ * `aliases` maps a name the agent types to the command it runs in the container.
  * @returns {Promise<{ requests: string, bin: string, env: Record<string, string>, stop: () => Promise<void> }>}
  */
-export async function startRelay({ containerName, worktreePath, commands, timeoutMs, execute = spawnInContainer }) {
+export async function startRelay({ containerName, worktreePath, commands, aliases = {}, timeoutMs, execute = spawnInContainer }) {
     const root = realpathSync(worktreePath)
     await mkdir(relayRoot(), { recursive: true })
     const dir = await mkdtemp(join(relayRoot(), 'relay-'))
@@ -52,7 +53,8 @@ export async function startRelay({ containerName, worktreePath, commands, timeou
     const responses = join(dir, 'responses')
     const bin = join(dir, 'bin')
     await Promise.all([requests, responses, bin].map((path) => mkdir(path)))
-    for (const command of commands) {
+    const allowed = [...commands, ...Object.keys(aliases)]
+    for (const command of allowed) {
         await copyFile(CLIENT, join(bin, command))
         await chmod(join(bin, command), 0o755)
     }
@@ -72,11 +74,12 @@ export async function startRelay({ containerName, worktreePath, commands, timeou
     async function handle(id, path) {
         const request = await readRequest(path).catch(() => null)
         const cwd = request && directoryInside(root, request.cwd)
-        if (!cwd || !commands.includes(request.argv[0])) {
-            await respond(id, CONTAINER_EXIT_CODES.refused, `factory relay: refused. Only ${commands.join(', ')} can run in the test container, from inside the worktree.`)
+        if (!cwd || !allowed.includes(request.argv[0])) {
+            await respond(id, CONTAINER_EXIT_CODES.refused, `factory relay: refused. Only ${allowed.join(', ')} can run in the test container, from inside the worktree.`)
             return
         }
-        const exitCode = await execute({ containerName, id, cwd, argv: request.argv, outputPath: join(responses, `${id}.output`), timeoutMs })
+        const [command, ...args] = request.argv
+        const exitCode = await execute({ containerName, id, cwd, argv: [Object.hasOwn(aliases, command) ? aliases[command] : command, ...args], outputPath: join(responses, `${id}.output`), timeoutMs })
         await respond(id, exitCode)
     }
 

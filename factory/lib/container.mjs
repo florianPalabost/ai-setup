@@ -22,13 +22,15 @@ const userSpec = () => `${process.getuid()}:${process.getgid()}`
 
 export const containerNameFor = (issueNumber) => `factory-issue-${issueNumber}`
 
+export const proofContainerName = (issueNumber) => `factory-proof-${issueNumber}`
+
 export const baselineContainerName = (sha) => `factory-baseline-${sha.slice(0, 12)}`
 
 /** The worktree and the git directory keep their host paths, since a worktree's `.git` file points at an absolute path. */
-export function containerArgs({ name, image, worktreePath, gitDir, memory, env, mounts }) {
+export function containerArgs({ name, image, worktreePath, gitDir, memory, env, mounts, network = 'none' }) {
     return [
         'run', '--detach', '--init', '--name', name,
-        '--network', 'none',
+        '--network', network,
         '--memory', memory,
         '--shm-size', '1g',
         '--cap-drop', 'ALL',
@@ -45,10 +47,10 @@ export function containerArgs({ name, image, worktreePath, gitDir, memory, env, 
     ]
 }
 
-export async function startContainer({ name, worktreePath, gitDir, container }) {
+export async function startContainer({ name, worktreePath, gitDir, container, network }) {
     await removeContainer(name)
     try {
-        await run('docker', containerArgs({ name, worktreePath: realpathSync(worktreePath), gitDir, ...container }))
+        await run('docker', containerArgs({ name, worktreePath: realpathSync(worktreePath), gitDir, network, ...container }))
     } catch (error) {
         throw new FactoryError(ERROR_CODES.containerFailed, `couldn't start the test container from ${container.image}: ${error.message}`)
     }
@@ -74,6 +76,9 @@ export const execArgs = ({ name, id, cwd, argv }) => ['exec', '--workdir', cwd, 
 export const killArgv = (id) => ['sh', '-c', 'kill -KILL "-$(cat "$0")"', groupFile(id)]
 
 export const killInContainer = ({ name, id }) => run('docker', ['exec', name, ...killArgv(id)]).catch(() => {})
+
+/** For a server: returns at once and leaves it running until the container is removed. */
+export const startInContainer = ({ containerName, cwd, commandLine }) => run('docker', ['exec', '--detach', '--workdir', cwd, containerName, 'sh', '-c', commandLine])
 
 export function spawnInContainer({ containerName, id, cwd, argv, outputPath, timeoutMs }) {
     return new Promise((resolve) => {

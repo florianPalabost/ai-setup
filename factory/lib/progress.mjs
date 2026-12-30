@@ -24,6 +24,7 @@ export const STEP_NAMES = Object.freeze({
     setup: 'setup',
     implement: 'implement',
     checks: (attempt) => `checks ${attempt}`,
+    proof: (attempt) => `proof ${attempt}`,
     review: (attempt) => `review ${attempt}`,
     rework: (rework, maxReworks) => `rework ${rework}/${maxReworks}`,
     push: 'push',

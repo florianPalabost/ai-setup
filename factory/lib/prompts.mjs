@@ -1,4 +1,5 @@
-import { AXIS_STATUSES, REVIEW_AXES, REVIEW_VERDICTS } from './constants.mjs'
+import { AXIS_STATUSES, PROOF_VERDICTS, REVIEW_AXES, REVIEW_VERDICTS } from './constants.mjs'
+import { APP_NODE, PROOF_DIR } from './proof.mjs'
 
 export const REVIEW_SCHEMA = Object.freeze({
     type: 'object',
@@ -23,6 +24,24 @@ export const PR_BODY_SCHEMA = Object.freeze({
     required: ['body'],
 })
 
+export const PROOF_SCHEMA = Object.freeze({
+    type: 'object',
+    properties: {
+        verdict: { type: 'string', enum: Object.values(PROOF_VERDICTS) },
+        summary: { type: 'string' },
+        findings: { type: 'array', items: { type: 'string' } },
+        screenshots: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: { file: { type: 'string' }, caption: { type: 'string' } },
+                required: ['file', 'caption'],
+            },
+        },
+    },
+    required: ['verdict', 'summary', 'findings', 'screenshots'],
+})
+
 const READ_ONLY_GIT_COMMANDS = ['git diff', 'git log', 'git show', 'git rev-parse']
 /** Each git command also as `rtk git …`, the form global/RTK.md asks agents to use. */
 const READ_ONLY_TOOLS = ['Read', 'Grep', 'Glob', ...READ_ONLY_GIT_COMMANDS.flatMap((command) => [`Bash(${command} *)`, `Bash(rtk ${command} *)`])]
@@ -31,6 +50,9 @@ const READ_ONLY_TOOLS = ['Read', 'Grep', 'Glob', ...READ_ONLY_GIT_COMMANDS.flatM
 export const REVIEW_ALLOWED_TOOLS = Object.freeze([...READ_ONLY_TOOLS, 'Skill', 'Agent'])
 
 export const PR_BODY_ALLOWED_TOOLS = Object.freeze([...READ_ONLY_TOOLS, 'Skill'])
+
+/** The proof writes its browser scripts in one ignored folder and can't touch the code it is judging. */
+export const PROOF_ALLOWED_TOOLS = Object.freeze([...READ_ONLY_TOOLS, `Edit(${PROOF_DIR}/**)`, `Bash(${APP_NODE} *)`, 'Bash(php artisan *)'])
 
 /** In `claude -p` these let the agent go idle until a wake-up, and the step's time budget runs out while it waits. */
 export const CODING_DISALLOWED_TOOLS = Object.freeze(['ScheduleWakeup', 'CronCreate', 'Monitor'])
@@ -90,6 +112,31 @@ End with a report for the human reviewer, not a PR description:
 - **Evidence:** each new or changed test, and what it showed failing before the fix and passing after.
 - **Checks:** which passed, which failed or could not run, and why.
 - **Open:** anything left for a human (behaviour changes outside the ticket, constraints /no-comments reported open).`
+}
+
+export function proofPrompt({ issue, base, proof }) {
+    return `Check in the real, running app that this branch does what ticket #${issue.number} asks. The automated tests already pass: your job is to see the change work, not to review the code.
+
+${ticketSection(issue)}
+
+# The app
+- It runs this branch at ${proof.url}, reachable only through the two commands below. ${proof.notes ?? ''}
+- \`php artisan …\` runs in the app, for example \`php artisan tinker --execute '…'\`. It has network, so a change to an external API can be tried for real.
+- \`${APP_NODE} <file>\` runs a Node script next to the app. Write scripts as \`.mjs\` files in \`${PROOF_DIR}/\` and drive the pages with \`import { chromium } from 'playwright'\`. The browser is installed.
+- No other command reaches the app.
+
+# What to do
+1. Read the change with \`git diff origin/${base}...HEAD\`, and pick the few behaviours of the ticket a user would notice.
+2. Try each one. For a page, use a phone width (375) and a desktop width (1440), and save screenshots as PNG files in \`${PROOF_DIR}/\`. Create the data you need through the pages or tinker.
+3. Look at each screenshot with Read before you rely on it. Look for browser console errors too.
+
+# Rules
+- You are running unattended. Do not ask anything, and do not edit files outside \`${PROOF_DIR}/\`.
+- Run one command per Bash call, with no \`cd\`, pipe or \`;\`. Anything else is refused.
+- \`verdict\`: "${PROOF_VERDICTS.proven}" only when you saw every behaviour you picked work. "${PROOF_VERDICTS.broken}" when you saw one fail because of the code. "${PROOF_VERDICTS.unproven}" when you couldn't try one, for example because an API key is missing.
+- \`summary\`: a few short lines of markdown for the pull request: what you tried and what you saw. For "${PROOF_VERDICTS.unproven}", say what a human has to try.
+- \`findings\`: for "${PROOF_VERDICTS.broken}", the steps, what happened and what was expected. Empty otherwise.
+- \`screenshots\`: at most 6, the ones that show the change, each with its file name and a short caption.`
 }
 
 export function reviewPrompt({ issue, base }) {

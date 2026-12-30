@@ -1,6 +1,6 @@
 # factory
 
-Runs GitHub tickets through Claude, one at a time: implement, check, review, rework, then a draft PR. Install links it into `~/.local/bin`. Run `factory` from inside a repo, or pass `--repo <path>`.
+Runs GitHub tickets through Claude, one at a time: implement, check, review, rework, then a PR. Install links it into `~/.local/bin`. Run `factory` from inside a repo, or pass `--repo <path>`.
 
 ## Commands
 
@@ -29,9 +29,9 @@ Runs GitHub tickets through Claude, one at a time: implement, check, review, rew
 2. **baseline**: runs the `checks` commands on `origin/<baseBranch>`, in a throwaway detached worktree next to the tickets' ones (`<repo>-factory/baseline-<sha>`), after the `setup` commands. The result is cached in `.git/factory/baseline-<sha>.json`, so later runs on the same base commit with the same `checks` skip it; delete the file to check again. If a check fails on the base, the run stops with `base_red`, naming the failing command, and the ticket goes to `ready-for-human`. Skipped when `checks` is empty.
 3. Creates the ticket's worktree at `<repo>-factory/issue-<n>` on the branch `agent/issue-<n>`, from `origin/<baseBranch>`, and runs the `setup` commands in it. If that worktree already exists, the run carries on in it.
 4. **implement**: Claude runs `/implement` on the ticket. With no commits, the ticket goes to `ready-for-human`. Claude in `implement` and `rework` can't use `ScheduleWakeup`, `CronCreate` or `Monitor`, and is told to run the checks in the foreground: headless, it would otherwise go idle waiting on a background run.
-5. **checks**: runs the `checks` commands. **review**: if they pass, `/matt-code-review` runs read-only. On a failure, **rework** sends the findings back to the implementing model, at most `maxReworks` times.
-6. Pushes the branch, writes the PR body with `/pr` and opens a draft PR, or updates the one already open.
-7. Comments on the ticket and labels it `agent-done` when the review passed, otherwise `ready-for-human`. A run that stops on an error also goes to `ready-for-human`, and its worktree is kept.
+5. **checks**: runs the `checks` then the `slowChecks` commands. **proof**: if they pass and the change touches one of `proof.paths`, Claude tries it in the running app (see [The proof](#the-proof)). **review**: then `/matt-code-review` runs read-only. On a failed check, a change seen broken in the app, or a failed review, **rework** sends the findings back to the implementing model, at most `maxReworks` times.
+6. Pushes the branch, writes the PR body with `/pr` and opens a PR, or updates the one already open. It is ready for review when everything passed, and a draft when it needs a human. The body lists the checks that ran, since they may replace CI.
+7. Comments on the ticket and labels it `agent-done` when everything passed, otherwise `ready-for-human`. A run that stops on an error also goes to `ready-for-human`, and its worktree is kept.
 
 Each run writes to `.git/factory/issue-<n>/<timestamp>/`: `progress.jsonl` (step changes, read by `status`, `watch` and the boards), one stream-json transcript per agent step, and `watch.log` (what `watch` prints, as plain text, written while the run goes). A run whose process died before it finished reads as `abandoned`.
 
@@ -48,17 +48,18 @@ Optional, at the repo root. Every key falls back to the default shown.
   "up": [],
   "down": [],
   "serve": "",
-  "models": { "implement": "opus", "review": "sonnet", "pr": "sonnet" },
+  "models": { "implement": "opus", "review": "sonnet", "pr": "sonnet", "proof": "sonnet" },
   "permissionMode": "auto",
   "maxReworks": 2,
   "agentTimeoutMinutes": 60,
   "checkTimeoutMinutes": 20,
   "sandbox": { "allowWrite": [], "denyRead": [] },
-  "container": null
+  "container": null,
+  "proof": null
 }
 ```
 
-`setup` and `checks` are shell commands run in the worktree. A check still running after `checkTimeoutMinutes` is killed, with everything it started, and counts as failing. `permissionMode: "bypassPermissions"` is refused with `--no-sandbox`. `sandbox` adds paths to what `srt` lets the agents write and keeps them from reading.
+`setup`, `checks` and `slowChecks` are shell commands run in the worktree. The agent runs `checks` before each commit; `slowChecks` are left to the factory. A check still running after `checkTimeoutMinutes` is killed, with everything it started, and counts as failing. `permissionMode: "bypassPermissions"` is refused with `--no-sandbox`. `sandbox` adds paths to what `srt` lets the agents write and keeps them from reading.
 
 ## The test container
 
@@ -82,6 +83,27 @@ Only `image` is required; the other keys above fall back to `4g`, `{}`, `[]` and
 - **checks** and the agents' `commands` run in one container per run. It has no network, sees only the ticket's worktree and a read-only `.git`, and is removed when the run ends. `mounts` are read-only.
 - The sandboxed agents can't reach Docker. Each of `commands` is a stand-in on their `PATH` that writes a request; the factory runs it in the container and hands back the output and exit code. A command cancelled by the agent is killed in the container.
 - Two Pest runs in one worktree break each other's browser tests, so checks run one at a time.
+
+## The proof
+
+Passing tests don't show that a page works. With `proof` set, and `container` too, a change to one of its `paths` is tried in the running app before the review:
+
+```json
+{
+  "proof": {
+    "paths": ["resources/js/**"],
+    "env": { "DB_DATABASE": "/tmp/proof.sqlite" },
+    "start": ["php artisan migrate:fresh --seed --force"],
+    "serve": "php artisan serve --port=8000",
+    "url": "http://127.0.0.1:8000",
+    "notes": "Log in as demo@example.com / password."
+  }
+}
+```
+
+- The app runs in a container of its own, from the test image, with network so real external APIs can be called. `start` prepares it, `serve` stays running, and `notes` tells the agent how to log in. Use seeded data: a copy of a real database would be readable by code that has network.
+- The agent can only read the code, write in `node_modules/.factory-proof/`, and run `php artisan` and Node scripts (as `app-node`) next to the app. If the branch's files changed, the run stops.
+- **proven**: its summary and screenshots go in the PR. **broken**: goes to rework. **unproven**, including an app that doesn't start: the run carries on, but the PR is a draft and the ticket goes to `ready-for-human`.
 
 ## The stack
 

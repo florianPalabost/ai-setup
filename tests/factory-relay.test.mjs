@@ -10,7 +10,7 @@ import { startRelay } from "../factory/lib/relay.mjs";
 
 async function withRelay(execute, body) {
   const worktreePath = mkdtempSync(join(tmpdir(), "factory-relay-"));
-  const relay = await startRelay({ containerName: "none", worktreePath, commands: ["php"], timeoutMs: 5000, execute });
+  const relay = await startRelay({ containerName: "none", worktreePath, commands: ["php"], aliases: { "app-node": "node" }, timeoutMs: 5000, execute });
   try {
     await body({ relay, worktreePath });
   } finally {
@@ -19,9 +19,9 @@ async function withRelay(execute, body) {
   }
 }
 
-function callPhp(relay, args, cwd) {
+function callPhp(relay, args, cwd, command = "php") {
   return new Promise((resolve) => {
-    const child = spawn(join(relay.bin, "php"), args, { cwd, env: { ...process.env, ...relay.env } });
+    const child = spawn(join(relay.bin, command), args, { cwd, env: { ...process.env, ...relay.env } });
     let output = "";
     child.stdout.on("data", (chunk) => (output += chunk));
     child.on("close", (code) => resolve({ code, output }));
@@ -48,6 +48,16 @@ test("a command's arguments, output and exit code cross the relay unchanged", as
     assert.deepEqual(result, { code: 3, output: "one failure\n" });
     assert.deepEqual(calls, [{ argv: ["php", "artisan", "test", "--filter=a b", "line\nbreak", ""], cwd: worktreePath }]);
   });
+});
+
+test("an alias runs the command it stands for", async () => {
+  const calls = [];
+
+  await withRelay(async ({ argv }) => (calls.push(argv), 0), async ({ relay, worktreePath }) => {
+    await callPhp(relay, ["proof.mjs"], worktreePath, "app-node");
+  });
+
+  assert.deepEqual(calls, [["node", "proof.mjs"]]);
 });
 
 test("a command run from outside the worktree is refused", async () => {

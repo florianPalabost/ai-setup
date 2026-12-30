@@ -7,7 +7,7 @@ export const LABELS = Object.freeze({
 
 export const FACTORY_LABELS = Object.freeze([
     { name: LABELS.working, color: 'FBCA04', description: 'A factory run is working on this ticket' },
-    { name: LABELS.done, color: '0E8A16', description: 'Factory run finished; draft PR passed automated review' },
+    { name: LABELS.done, color: '0E8A16', description: 'Factory run finished; its PR is ready for your review' },
 ])
 
 export const ERROR_CODES = Object.freeze({
@@ -32,6 +32,8 @@ export const ERROR_CODES = Object.freeze({
     noCommits: 'no_commits',
     containerFailed: 'container_failed',
     notReady: 'not_ready',
+    invalidProof: 'invalid_proof',
+    appNotStarted: 'app_not_started',
 })
 
 export const SYSTEM_ERROR_CODES = Object.freeze({
@@ -48,6 +50,13 @@ export const RESUME_STEPS = Object.freeze({
 export const REVIEW_VERDICTS = Object.freeze({
     pass: 'pass',
     fail: 'fail',
+})
+
+/** `broken`: the change was seen not to work. `unproven`: it couldn't be tried, so a human has to. */
+export const PROOF_VERDICTS = Object.freeze({
+    proven: 'proven',
+    broken: 'broken',
+    unproven: 'unproven',
 })
 
 export const REVIEW_AXES = Object.freeze(['standards', 'spec'])
