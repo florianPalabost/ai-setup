@@ -31,6 +31,7 @@ export const ERROR_CODES = Object.freeze({
     baseRed: 'base_red',
     noCommits: 'no_commits',
     containerFailed: 'container_failed',
+    notReady: 'not_ready',
 })
 
 export const SYSTEM_ERROR_CODES = Object.freeze({

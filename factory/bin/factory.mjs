@@ -2,6 +2,7 @@
 import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
+import { batchReport, nextTimeAt, refusedTickets, runBatch } from '../lib/batch.mjs'
 import { cleanMergedWorktrees } from '../lib/cleanup.mjs'
 import { loadConfig } from '../lib/config.mjs'
 import { ERROR_CODES, FACTORY_LABELS, FactoryError, LABELS, RESUME_STEPS, SYSTEM_ERROR_CODES } from '../lib/constants.mjs'
@@ -23,6 +24,8 @@ Usage:
   factory status [--json]         tickets the factory tracks, with their PRs and latest run
   factory run <issue> [options]   implement → review → draft PR for one ticket (--from <step> to continue one)
   factory next [options]          run the oldest unblocked ${LABELS.ready} ticket
+  factory batch <issue>... [options]   run several tickets in order; stops after 2 failures in a row
+                              --max <n> runs at most n, --until <HH:MM> starts none after that time
   factory watch <issue>           follow the ticket's latest run: steps and the agent's transcript
   factory resume <issue>          open Claude on the run's last coding session, in the worktree
   factory log <issue> [--json]    write the latest run as readable Markdown (run.md) and print its path
@@ -44,6 +47,7 @@ Options:
   --local           with status --json: only the runs in .git/factory, no GitHub calls
   --fresh           with status --json: ask GitHub now instead of reusing the answer of the last minute`
 
+const CLOCK_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/
 const REQUIRED_TOOLS = ['git', 'gh', 'claude']
 const SANDBOX_TOOLS = ['srt', 'bwrap', 'socat', 'rg']
 const SANDBOX_APT_PACKAGES = Object.freeze({ bwrap: 'bubblewrap', socat: 'socat', rg: 'ripgrep' })
@@ -140,6 +144,36 @@ async function next(repo, runOptions) {
     await runTicket({ repo, issueNumber: unblocked[0].number, ...runOptions })
 }
 
+async function batch(repo, runOptions, { issueArguments, max, until }) {
+    if (until !== undefined && !CLOCK_PATTERN.test(until)) {
+        throw new FactoryError(ERROR_CODES.usage, `--until takes a time like 05:00, not "${until}"`)
+    }
+    if (issueArguments.length === 0) {
+        throw new FactoryError(ERROR_CODES.usage, 'factory batch needs at least one issue number')
+    }
+    const limit = max === undefined ? issueArguments.length : issueNumberFrom(max, 'batch --max')
+    const issueNumbers = issueArguments.map((argument) => issueNumberFrom(argument, 'batch')).slice(0, limit)
+    const refusals = refusedTickets(issueNumbers, await listReadyIssues({ cwd: repo.root }))
+    if (refusals.length > 0) {
+        throw new FactoryError(ERROR_CODES.notReady, `nothing started: ${refusals.join('; ')}`)
+    }
+    if (runOptions.options.dryRun) {
+        log(`dry run: would run ${issueNumbers.map((number) => `#${number}`).join(', ')} in this order`)
+        return
+    }
+    const result = await runBatch({
+        issueNumbers,
+        runOne: async (issueNumber) => {
+            await cleanBeforeRun(repo, runOptions)
+
+            return runTicket({ repo, issueNumber, ...runOptions })
+        },
+        startBefore: until === undefined ? null : nextTimeAt(until),
+        log,
+    })
+    console.log(`\n${batchReport(result)}`)
+}
+
 async function cleanBeforeRun(repo, { options }) {
     if (options.dryRun) {
         return
@@ -195,11 +229,14 @@ async function main() {
             local: { type: 'boolean', default: false },
             fresh: { type: 'boolean', default: false },
             main: { type: 'boolean', default: false },
+            max: { type: 'string' },
+            until: { type: 'string' },
             'no-serve': { type: 'boolean', default: false },
             help: { type: 'boolean', short: 'h', default: false },
         },
     })
-    const [command, issueArgument] = positionals
+    const [command, ...issueArguments] = positionals
+    const [issueArgument] = issueArguments
     if (values.help || !command) {
         console.log(USAGE)
         return
@@ -213,7 +250,7 @@ async function main() {
         options: { dryRun: values['dry-run'], sandbox: !values['no-sandbox'], force: values.force, from: resumeStepFrom(values.from, command) },
     }
 
-    if (['run', 'next'].includes(command) && !values['dry-run']) {
+    if (['run', 'next', 'batch'].includes(command) && !values['dry-run']) {
         const missing = [...REQUIRED_TOOLS, ...(runOptions.options.sandbox ? SANDBOX_TOOLS : [])].filter((tool) => !hasCommand(tool))
         if (missing.length > 0) {
             throw new FactoryError(ERROR_CODES.missingTool, `missing: ${missing.join(', ')} (run factory doctor, or pass --no-sandbox)`)
@@ -257,6 +294,8 @@ async function main() {
             await cleanBeforeRun(repo, runOptions)
             await runTicket({ repo, issueNumber: issueNumberFrom(issueArgument, command), ...runOptions })
             return
+        case 'batch':
+            return batch(repo, runOptions, { issueArguments, max: values.max, until: values.until })
         case 'next':
             await cleanBeforeRun(repo, runOptions)
             return next(repo, runOptions)
