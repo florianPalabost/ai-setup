@@ -13,6 +13,8 @@ Runs GitHub tickets through Claude, one at a time: implement, check, review, rew
 | `factory run <issue> --from <step>` | Carries on a ticket from `checks`, `review` or `pr` in its existing worktree, skipping the baseline, setup, implement and the steps before `<step>`. Refuses with `no_worktree` when the worktree is gone, and `no_commits` when its branch has no commits ahead of the base. `--from pr` skips the review, so the ticket goes to `ready-for-human`. An unknown step is a usage error |
 | `factory next` | Runs the oldest `ready-for-agent` ticket with no open blocker |
 | `factory batch <issue>... [--max <n>] [--until <HH:MM>]` | Runs several tickets, one after the other, in the order given. Refuses with `not_ready` unless every ticket is labelled `ready-for-agent` and has no open blocker. Stops after 2 tickets in a row that errored or went to `ready-for-human`, and starts none after `--until` |
+| `factory plan [--max <n>]` | Proposes a batch: approved, unblocked tickets that don't touch the same files as each other or as an open PR. Claude reads the base's code to say which files each ticket touches; the script picks. Runs nothing |
+| `factory night [--max <n>] [--until <HH:MM>]` | `plan`, then `batch` on its result. At most 4 tickets, none started after 05:00 unless told otherwise |
 | `factory watch <issue>` | Follows the ticket's latest run: each step, and the agent's transcript as readable lines. Stops when the run ends |
 | `factory resume <issue> [--step <name>]` | Opens an interactive Claude on the last coding step's session (or `--step`), in the ticket's worktree. Refused while the run goes on, unless you pass `--force` |
 | `factory log <issue> [--step <name>] [--json]` | Writes the latest run as `run.md` (steps, timing, cost, messages, tool calls, review findings) and prints its path |
@@ -48,18 +50,19 @@ Optional, at the repo root. Every key falls back to the default shown.
   "up": [],
   "down": [],
   "serve": "",
-  "models": { "implement": "opus", "review": "sonnet", "pr": "sonnet", "proof": "sonnet" },
+  "models": { "implement": "opus", "review": "sonnet", "pr": "sonnet", "proof": "sonnet", "plan": "sonnet" },
   "permissionMode": "auto",
   "maxReworks": 2,
   "agentTimeoutMinutes": 60,
   "checkTimeoutMinutes": 20,
   "sandbox": { "allowWrite": [], "denyRead": [] },
   "container": null,
-  "proof": null
+  "proof": null,
+  "plan": { "ignore": [] }
 }
 ```
 
-`setup`, `checks` and `slowChecks` are shell commands run in the worktree. The agent runs `checks` before each commit; `slowChecks` are left to the factory. A check still running after `checkTimeoutMinutes` is killed, with everything it started, and counts as failing. `permissionMode: "bypassPermissions"` is refused with `--no-sandbox`. `sandbox` adds paths to what `srt` lets the agents write and keeps them from reading.
+`setup`, `checks` and `slowChecks` are shell commands run in the worktree. The agent runs `checks` before each commit; `slowChecks` are left to the factory. `plan.ignore` lists globs of files that many tickets add to, such as translations, so sharing them doesn't count as an overlap. A check still running after `checkTimeoutMinutes` is killed, with everything it started, and counts as failing. `permissionMode: "bypassPermissions"` is refused with `--no-sandbox`. `sandbox` adds paths to what `srt` lets the agents write and keeps them from reading.
 
 ## The test container
 

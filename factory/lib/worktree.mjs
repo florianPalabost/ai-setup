@@ -26,6 +26,8 @@ const BASELINE_SHA_LENGTH = 12
 
 export const baselineWorktreePathFor = (root, sha) => join(dirname(root), `${basename(root)}-factory`, `baseline-${sha.slice(0, BASELINE_SHA_LENGTH)}`)
 
+export const planWorktreePathFor = (root) => join(dirname(root), `${basename(root)}-factory`, 'plan')
+
 export async function fetchBase({ root, base }) {
     await git(['fetch', 'origin', base], { cwd: root })
 

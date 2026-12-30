@@ -7,6 +7,8 @@ import { cleanMergedWorktrees } from '../lib/cleanup.mjs'
 import { allChecks, loadConfig } from '../lib/config.mjs'
 import { ERROR_CODES, FACTORY_LABELS, FactoryError, LABELS, RESUME_STEPS, SYSTEM_ERROR_CODES } from '../lib/constants.mjs'
 import { ensureFactoryLabels, listReadyIssues } from '../lib/github.mjs'
+import { planBatch } from '../lib/planner.mjs'
+import { DEFAULT_BATCH_SIZE } from '../lib/plan.mjs'
 import { STEP_STATUSES } from '../lib/progress.mjs'
 import { runTicket } from '../lib/run-ticket.mjs'
 import { resumeSession, watchRun } from '../lib/session.mjs'
@@ -15,6 +17,8 @@ import { writeRunMarkdown } from '../lib/transcript.mjs'
 import { hasCommand, succeeds } from '../lib/shell.mjs'
 import { MAIN_CHECKOUT, checkoutLabel, stackConfigProblems, stackDown, stackUp } from '../lib/stack.mjs'
 import { locateRepo } from '../lib/worktree.mjs'
+
+const NIGHT_DEADLINE = '05:00'
 
 const USAGE = `factory: run agent tickets from GitHub, one at a time
 
@@ -26,6 +30,8 @@ Usage:
   factory next [options]          run the oldest unblocked ${LABELS.ready} ticket
   factory batch <issue>... [options]   run several tickets in order; stops after ${MAX_FAILURES_IN_A_ROW} failures in a row
                               --max <n> runs at most n, --until <HH:MM> starts none after that time
+  factory plan [--max <n>]        propose a batch: approved tickets that don't touch the same files (default ${DEFAULT_BATCH_SIZE})
+  factory night [--max <n>] [--until <HH:MM>]   plan, then run the batch (starts none after ${NIGHT_DEADLINE} by default)
   factory watch <issue>           follow the ticket's latest run: steps and the agent's transcript
   factory resume <issue>          open Claude on the run's last coding session, in the worktree
   factory log <issue> [--json]    write the latest run as readable Markdown (run.md) and print its path
@@ -175,6 +181,20 @@ async function batch(repo, runOptions, { issueArguments, max, until }) {
     console.log(`\n${batchReport(result)}`)
 }
 
+async function plan(repo, { config, options }, { max }) {
+    const { report, batch: issueNumbers } = await planBatch({ repo, config, log, sandbox: options.sandbox, max: max === undefined ? DEFAULT_BATCH_SIZE : issueNumberFrom(max, 'plan --max') })
+    console.log(`\n${report}`)
+
+    return issueNumbers
+}
+
+async function night(repo, runOptions, { max, until = NIGHT_DEADLINE }) {
+    const issueNumbers = await plan(repo, runOptions, { max })
+    if (issueNumbers.length > 0) {
+        await batch(repo, runOptions, { issueArguments: issueNumbers, until })
+    }
+}
+
 async function cleanBeforeRun(repo, { options }) {
     if (options.dryRun) {
         return
@@ -255,12 +275,12 @@ async function main() {
         options: { dryRun: values['dry-run'], sandbox: !values['no-sandbox'], force: values.force, from: resumeStepFrom(values.from, command) },
     }
 
-    if (['run', 'next', 'batch'].includes(command) && !values['dry-run']) {
+    if (['run', 'next', 'batch', 'plan', 'night'].includes(command) && !values['dry-run']) {
         const missing = [...REQUIRED_TOOLS, ...(runOptions.options.sandbox ? SANDBOX_TOOLS : [])].filter((tool) => !hasCommand(tool))
         if (missing.length > 0) {
             throw new FactoryError(ERROR_CODES.missingTool, `missing: ${missing.join(', ')} (run factory doctor, or pass --no-sandbox)`)
         }
-        if (config.container && !succeeds('docker', ['image', 'inspect', config.container.image])) {
+        if (config.container && command !== 'plan' && !succeeds('docker', ['image', 'inspect', config.container.image])) {
             throw new FactoryError(ERROR_CODES.containerFailed, `Docker isn't running, or the image ${config.container.image} isn't built (run factory doctor)`)
         }
     }
@@ -304,6 +324,11 @@ async function main() {
             return
         case 'batch':
             return batch(repo, runOptions, { issueArguments, max: values.max, until: values.until })
+        case 'plan':
+            await plan(repo, runOptions, { max: values.max })
+            return
+        case 'night':
+            return night(repo, runOptions, { max: values.max, until: values.until })
         case 'next':
             await cleanBeforeRun(repo, runOptions)
             return next(repo, runOptions)

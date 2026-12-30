@@ -77,6 +77,17 @@ export async function publishPr({ repoUrl, base, branch, title, bodyPath, attach
 
 export const repoUrlOf = (issue) => issue.url.replace(/\/issues\/\d+$/, '')
 
+/** @returns {Promise<{ number: number, files: string[] }[]>} */
+export async function openPrFiles({ cwd }) {
+    const prs = await ghJson(['pr', 'list', '--state', 'open', '--limit', '100', '--json', 'number,files'], { cwd })
+
+    return prs.map(({ number, files }) => ({ number, files: files.map(({ path }) => path) }))
+}
+
+export async function openIssueNumbers({ cwd }) {
+    return (await ghJson(['issue', 'list', '--state', 'open', '--limit', '1000', '--json', 'number'], { cwd })).map(({ number }) => number)
+}
+
 export async function ensureFactoryLabels({ cwd }) {
     for (const label of FACTORY_LABELS) {
         await gh(['label', 'create', label.name, '--color', label.color, '--description', label.description, '--force'], { cwd })

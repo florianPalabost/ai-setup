@@ -32,6 +32,7 @@ export const ERROR_CODES = Object.freeze({
     noCommits: 'no_commits',
     containerFailed: 'container_failed',
     notReady: 'not_ready',
+    invalidPlan: 'invalid_plan',
     invalidProof: 'invalid_proof',
     appNotStarted: 'app_not_started',
 })

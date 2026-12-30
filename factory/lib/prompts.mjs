@@ -42,6 +42,25 @@ export const PROOF_SCHEMA = Object.freeze({
     required: ['verdict', 'summary', 'findings', 'screenshots'],
 })
 
+export const PLAN_SCHEMA = Object.freeze({
+    type: 'object',
+    properties: {
+        tickets: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    number: { type: 'integer' },
+                    files: { type: 'array', items: { type: 'string' } },
+                    dependsOn: { type: 'array', items: { type: 'integer' } },
+                },
+                required: ['number', 'files', 'dependsOn'],
+            },
+        },
+    },
+    required: ['tickets'],
+})
+
 const READ_ONLY_GIT_COMMANDS = ['git diff', 'git log', 'git show', 'git rev-parse']
 /** Each git command also as `rtk git …`, the form global/RTK.md asks agents to use. */
 const READ_ONLY_TOOLS = ['Read', 'Grep', 'Glob', ...READ_ONLY_GIT_COMMANDS.flatMap((command) => [`Bash(${command} *)`, `Bash(rtk ${command} *)`])]
@@ -53,6 +72,8 @@ export const PR_BODY_ALLOWED_TOOLS = Object.freeze([...READ_ONLY_TOOLS, 'Skill']
 
 /** The proof writes its browser scripts in one ignored folder and can't touch the code it is judging. */
 export const PROOF_ALLOWED_TOOLS = Object.freeze([...READ_ONLY_TOOLS, `Edit(${PROOF_DIR}/**)`, `Bash(${APP_NODE} *)`, 'Bash(php artisan *)'])
+
+export const PLAN_ALLOWED_TOOLS = Object.freeze(READ_ONLY_TOOLS)
 
 /** In `claude -p` these let the agent go idle until a wake-up, and the step's time budget runs out while it waits. */
 export const CODING_DISALLOWED_TOOLS = Object.freeze(['ScheduleWakeup', 'CronCreate', 'Monitor'])
@@ -137,6 +158,19 @@ ${ticketSection(issue)}
 - \`summary\`: a few short lines of markdown for the pull request: what you tried and what you saw. For "${PROOF_VERDICTS.unproven}", say what a human has to try.
 - \`findings\`: for "${PROOF_VERDICTS.broken}", the steps, what happened and what was expected. Empty otherwise.
 - \`screenshots\`: at most 6, the ones that show the change, each with its file name and a short caption.`
+}
+
+export function planPrompt({ issues }) {
+    return `Work out which files each of these tickets will change in this repository, so tickets that touch the same files aren't run together. Do not solve them.
+
+${issues.map(ticketSection).join('\n\n---\n\n')}
+
+# Rules
+- Search the code for each ticket. Tickets can name files that have moved: list the paths that exist now.
+- \`files\`: paths from the repository root that the ticket will very likely change, existing test files included. For a new file, give the path it will probably have. Leave out files it only reads.
+- \`dependsOn\`: numbers of other tickets that must be merged first for this one to be done correctly. Sharing a file isn't a dependency.
+- Return every ticket exactly once.
+- You are running unattended and must not edit any file. Do not ask anything.`
 }
 
 export function reviewPrompt({ issue, base }) {
