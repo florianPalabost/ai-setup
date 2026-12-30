@@ -12,6 +12,7 @@ Runs GitHub tickets through Claude, one at a time: implement, check, review, rew
 | `factory run <issue>` | Runs one ticket |
 | `factory run <issue> --from <step>` | Carries on a ticket from `checks`, `review` or `pr` in its existing worktree, skipping the baseline, setup, implement and the steps before `<step>`. Refuses with `no_worktree` when the worktree is gone, and `no_commits` when its branch has no commits ahead of the base. `--from pr` skips the review, so the ticket goes to `ready-for-human`. An unknown step is a usage error |
 | `factory next` | Runs the oldest `ready-for-agent` ticket with no open blocker |
+| `factory batch <issue>... [--max <n>] [--until <HH:MM>]` | Runs several tickets, one after the other, in the order given. Refuses with `not_ready` unless every ticket is labelled `ready-for-agent` and has no open blocker. Stops after 2 tickets in a row that errored or went to `ready-for-human`, and starts none after `--until` |
 | `factory watch <issue>` | Follows the ticket's latest run: each step, and the agent's transcript as readable lines. Stops when the run ends |
 | `factory resume <issue> [--step <name>]` | Opens an interactive Claude on the last coding step's session (or `--step`), in the ticket's worktree. Refused while the run goes on, unless you pass `--force` |
 | `factory log <issue> [--step <name>] [--json]` | Writes the latest run as `run.md` (steps, timing, cost, messages, tool calls, review findings) and prints its path |
@@ -51,11 +52,35 @@ Optional, at the repo root. Every key falls back to the default shown.
   "maxReworks": 2,
   "agentTimeoutMinutes": 60,
   "checkTimeoutMinutes": 20,
-  "sandbox": { "allowWrite": [], "denyRead": [] }
+  "sandbox": { "allowWrite": [], "denyRead": [] },
+  "container": null
 }
 ```
 
 `setup` and `checks` are shell commands run in the worktree. A check still running after `checkTimeoutMinutes` is killed, with everything it started, and counts as failing. `permissionMode: "bypassPermissions"` is refused with `--no-sandbox`. `sandbox` adds paths to what `srt` lets the agents write and keeps them from reading.
+
+## The test container
+
+With `container` set, the repo's commands run in Docker instead of on the host:
+
+```json
+{
+  "container": {
+    "image": "my-app-test",
+    "memory": "4g",
+    "env": { "CI": "1" },
+    "mounts": ["~/.cache/ms-playwright:/pw"],
+    "commands": ["php", "composer"]
+  }
+}
+```
+
+Only `image` is required; the other keys above fall back to `4g`, `{}`, `[]` and `["php", "composer"]`.
+
+- **setup** runs each command in a short-lived container that has network, to download packages.
+- **checks** and the agents' `commands` run in one container per run. It has no network, sees only the ticket's worktree and a read-only `.git`, and is removed when the run ends. `mounts` are read-only.
+- The sandboxed agents can't reach Docker. Each of `commands` is a stand-in on their `PATH` that writes a request; the factory runs it in the container and hands back the output and exit code. A command cancelled by the agent is killed in the container.
+- Two Pest runs in one worktree break each other's browser tests, so checks run one at a time.
 
 ## The stack
 
