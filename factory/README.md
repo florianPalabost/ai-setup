@@ -44,6 +44,7 @@ Optional, at the repo root. Every key falls back to the default shown.
   "baseBranch": "main",
   "setup": [],
   "checks": [],
+  "slowChecks": [],
   "up": [],
   "down": [],
   "serve": "",

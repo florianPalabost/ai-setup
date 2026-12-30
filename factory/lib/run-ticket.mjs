@@ -3,6 +3,7 @@ import { mkdir, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { baselineCachePath, baselineChecks, failingChecks } from './checks.mjs'
 import { agentLogName, runClaude, transcriptResult, sandboxSettings, writeSandboxSettings } from './agent.mjs'
+import { allChecks } from './config.mjs'
 import { containerNameFor, removeContainer, startContainer } from './container.mjs'
 import { ERROR_CODES, FactoryError, LABELS, AXIS_STATUSES, RESUME_STEPS, REVIEW_AXES, REVIEW_VERDICTS, branchForIssue } from './constants.mjs'
 import { RUN_STEP, STEP_NAMES, STEP_STATUSES, issueRunsDir, latestRun, progressRecorder } from './progress.mjs'
@@ -179,7 +180,7 @@ export async function runTicket({ repo, issueNumber, config, options, log }) {
         if (options.from) {
             log(`continuing from ${options.from} in the existing worktree`)
         } else {
-            if (config.checks.length > 0) {
+            if (allChecks(config).length > 0) {
                 await requireGreenBase({ repo, config, runDir, log, progress })
             }
             await setUpWorktree({ repo, path: worktreePath, branch, config, log, progress })
@@ -201,7 +202,7 @@ export async function runTicket({ repo, issueNumber, config, options, log }) {
             log(`implementing with ${config.models.implement}…`)
             const implementation = await progress.track(
                 STEP_NAMES.implement,
-                () => agentRun('implement', { prompt: implementPrompt({ issue, base, checks: config.checks, inContainer: Boolean(config.container) }), model: config.models.implement, permissionMode: config.permissionMode, disallowedTools: CODING_DISALLOWED_TOOLS }),
+                () => agentRun('implement', { prompt: implementPrompt({ issue, base, checks: config.checks, slowChecks: config.slowChecks, inContainer: Boolean(config.container) }), model: config.models.implement, permissionMode: config.permissionMode, disallowedTools: CODING_DISALLOWED_TOOLS }),
                 { log: agentLogName('implement') },
             )
             implementationReport = implementation.result
@@ -222,7 +223,7 @@ export async function runTicket({ repo, issueNumber, config, options, log }) {
             const checksStep = STEP_NAMES.checks(attempt)
             const checkFailures = attempt === 1 && options.from === RESUME_STEPS.review ? [] : await progress.track(
                 checksStep,
-                async () => (await failingChecks({ checks: config.checks, cwd: worktreePath, containerName: testContainer.containerName, timeoutMs: config.checkTimeoutMinutes * 60_000, runDir, attempt, log, progress, step: checksStep })).map(({ finding }) => finding),
+                async () => (await failingChecks({ checks: allChecks(config), cwd: worktreePath, containerName: testContainer.containerName, timeoutMs: config.checkTimeoutMinutes * 60_000, runDir, attempt, log, progress, step: checksStep })).map(({ finding }) => finding),
                 { statusOf: (failures) => (failures.length > 0 ? STEP_STATUSES.fail : STEP_STATUSES.pass) },
             )
             if (checkFailures.length > 0) {
@@ -256,7 +257,7 @@ export async function runTicket({ repo, issueNumber, config, options, log }) {
             log(`rework ${reworks}/${config.maxReworks} with ${config.models.implement}…`)
             await progress.track(
                 STEP_NAMES.rework(reworks, config.maxReworks),
-                () => agentRun(`rework-${reworks}`, { prompt: reworkPrompt({ issue, findings: review.findings, checks: config.checks, inContainer: Boolean(config.container) }), model: config.models.implement, permissionMode: config.permissionMode, disallowedTools: CODING_DISALLOWED_TOOLS }),
+                () => agentRun(`rework-${reworks}`, { prompt: reworkPrompt({ issue, findings: review.findings, checks: config.checks, slowChecks: config.slowChecks, inContainer: Boolean(config.container) }), model: config.models.implement, permissionMode: config.permissionMode, disallowedTools: CODING_DISALLOWED_TOOLS }),
                 { log: agentLogName(`rework-${reworks}`) },
             )
         }

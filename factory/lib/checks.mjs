@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { allChecks } from './config.mjs'
 import { baselineContainerName, removeContainer, runCheckInContainer, startContainer } from './container.mjs'
 import { STEP_STATUSES } from './progress.mjs'
 import { runCheckCommand } from './shell.mjs'
@@ -47,7 +48,7 @@ async function cachedBaseline(path, checks) {
 export async function baselineChecks({ repo, config, runDir, log, progress, step }) {
     const sha = await fetchBase({ root: repo.root, base: config.baseBranch })
     const cachePath = baselineCachePath(repo.gitDir, sha)
-    const cached = await cachedBaseline(cachePath, config.checks)
+    const cached = await cachedBaseline(cachePath, allChecks(config))
     if (cached) {
         log(`baseline: origin/${config.baseBranch} (${sha.slice(0, 7)}) already checked`)
 
@@ -64,7 +65,7 @@ export async function baselineChecks({ repo, config, runDir, log, progress, step
         if (containerName) {
             await startContainer({ name: containerName, worktreePath: path, gitDir: repo.gitDir, container: config.container })
         }
-        failures = await failingChecks({ checks: config.checks, cwd: path, containerName, timeoutMs: config.checkTimeoutMinutes * 60_000, runDir, attempt: 'baseline', log, progress, step })
+        failures = await failingChecks({ checks: allChecks(config), cwd: path, containerName, timeoutMs: config.checkTimeoutMinutes * 60_000, runDir, attempt: 'baseline', log, progress, step })
     } finally {
         if (containerName) {
             await removeContainer(containerName)
@@ -72,7 +73,7 @@ export async function baselineChecks({ repo, config, runDir, log, progress, step
         await removeWorktree({ root: repo.root, path })
     }
 
-    const result = { sha, checks: config.checks, failing: failures.map(({ command }) => command), runDir, checkedAt: new Date().toISOString() }
+    const result = { sha, checks: allChecks(config), failing: failures.map(({ command }) => command), runDir, checkedAt: new Date().toISOString() }
     await writeFile(cachePath, `${JSON.stringify(result, null, 2)}\n`)
 
     return { ...result, cached: false }

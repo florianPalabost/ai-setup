@@ -45,12 +45,17 @@ function ticketSection(issue) {
     ].filter(Boolean).join('\n\n')
 }
 
-function checksSection(checks) {
-    if (checks.length === 0) {
-        return 'Run the project\'s tests and linters before each commit; they must pass.'
-    }
+const commandList = (commands) => commands.map((command) => `- \`${command}\``).join('\n')
 
-    return `Before each commit, every one of these must pass:\n${checks.map((check) => `- \`${check}\``).join('\n')}`
+function checksSection({ checks, slowChecks }) {
+    const beforeCommit = checks.length > 0
+        ? `Before each commit, every one of these must pass:\n${commandList(checks)}`
+        : 'Run the project\'s tests and linters before each commit; they must pass.'
+    const afterwards = slowChecks.length > 0
+        ? `\n\nThese take several minutes and the factory runs them once you are done, so don't run them whole. Run only the tests your change can affect, and update the ones it makes wrong:\n${commandList(slowChecks)}`
+        : ''
+
+    return beforeCommit + afterwards
 }
 
 const UNATTENDED_RULES = `# Rules
@@ -66,7 +71,7 @@ const CONTAINER_RULES = `- \`php\` and \`composer\` run in a test container with
 const codingRules = (inContainer) => (inContainer ? `${UNATTENDED_RULES}\n${CONTAINER_RULES}` : UNATTENDED_RULES)
 
 /** The slash command must open the prompt: headless claude only expands a skill when the prompt starts with it. */
-export function implementPrompt({ issue, base, checks, inContainer }) {
+export function implementPrompt({ issue, base, checks, slowChecks, inContainer }) {
     return `/implement
 ${ticketSection(issue)}
 
@@ -76,7 +81,7 @@ ${ticketSection(issue)}
 - After the work is committed, call the Skill tool with "no-comments" on the scope \`git diff origin/${base}...HEAD\`. No constraint encodings are pre-approved: report them open. Commit its changes separately (\`refactor: remove narration comments\` or similar), with the checks green.
 - If the ticket is too ambiguous to implement safely, make no commits and explain what is unclear in your final message.
 
-${checksSection(checks)}
+${checksSection({ checks, slowChecks })}
 
 ${codingRules(inContainer)}
 
@@ -108,14 +113,14 @@ ${ticketSection(issue)}
 - \`report\`: the aggregated review as markdown, with the \`## Standards\` and \`## Spec\` sections and the one-line summary, judgement calls included.`
 }
 
-export function reworkPrompt({ issue, findings, checks, inContainer }) {
+export function reworkPrompt({ issue, findings, checks, slowChecks, inContainer }) {
     return `${ticketSection(issue)}
 
 # Task
 An automated review of this branch failed. Fix only these findings, nothing else. Where a fix changes behaviour, write the failing test first. Add no narration comments.
 ${findings.map((finding, index) => `${index + 1}. ${finding}`).join('\n')}
 
-${checksSection(checks)}
+${checksSection({ checks, slowChecks })}
 
 ${codingRules(inContainer)}
 

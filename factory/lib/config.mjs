@@ -8,6 +8,7 @@ const DEFAULTS = Object.freeze({
     baseBranch: 'main',
     setup: [],
     checks: [],
+    slowChecks: [],
     up: [],
     down: [],
     serve: '',
@@ -27,6 +28,14 @@ const CONTAINER_DEFAULTS = Object.freeze({
     mounts: [],
     commands: ['php', 'composer'],
 })
+
+const PROOF_DEFAULTS = Object.freeze({
+    paths: [],
+    start: [],
+    env: {},
+})
+
+export const allChecks = (config) => [...config.checks, ...config.slowChecks]
 
 /**
  * @returns {Promise<typeof DEFAULTS & { path: string|null }>}
