@@ -49,6 +49,13 @@ export const REVIEW_VERDICTS = Object.freeze({
     fail: 'fail',
 })
 
+export const REVIEW_AXES = Object.freeze(['standards', 'spec'])
+
+export const AXIS_STATUSES = Object.freeze({
+    complete: 'complete',
+    incomplete: 'incomplete',
+})
+
 export class FactoryError extends Error {
     constructor(code, message) {
         super(message)

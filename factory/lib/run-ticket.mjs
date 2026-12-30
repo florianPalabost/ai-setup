@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { baselineCachePath, baselineChecks, failingChecks } from './checks.mjs'
 import { agentLogName, runClaude, transcriptResult, sandboxSettings, writeSandboxSettings } from './agent.mjs'
 import { containerNameFor, removeContainer, startContainer } from './container.mjs'
-import { ERROR_CODES, FactoryError, LABELS, RESUME_STEPS, REVIEW_VERDICTS, branchForIssue } from './constants.mjs'
+import { ERROR_CODES, FactoryError, LABELS, AXIS_STATUSES, RESUME_STEPS, REVIEW_AXES, REVIEW_VERDICTS, branchForIssue } from './constants.mjs'
 import { RUN_STEP, STEP_NAMES, STEP_STATUSES, issueRunsDir, latestRun, progressRecorder } from './progress.mjs'
 import { commentOnIssue, createDraftPr, editPrBody, findOpenPrForBranch, swapLabels, viewIssue } from './github.mjs'
 import { CODING_DISALLOWED_TOOLS, PR_BODY_ALLOWED_TOOLS, PR_BODY_SCHEMA, REVIEW_ALLOWED_TOOLS, REVIEW_SCHEMA, implementPrompt, prBodyPrompt, reviewPrompt, reworkPrompt } from './prompts.mjs'
@@ -17,10 +17,14 @@ const READ_ONLY_PERMISSION_MODE = 'dontAsk'
 
 const NOT_REVIEWED = 'not run'
 
-function parseReview(structuredOutput, logPath) {
+export function parseReview(structuredOutput, logPath) {
     const verdict = structuredOutput?.verdict
     if (!Object.values(REVIEW_VERDICTS).includes(verdict) || !Array.isArray(structuredOutput.findings)) {
         throw new FactoryError(ERROR_CODES.invalidReview, `review returned no valid verdict (log: ${logPath})`)
+    }
+    const incomplete = REVIEW_AXES.filter((axis) => structuredOutput.axes?.[axis] !== AXIS_STATUSES.complete)
+    if (incomplete.length > 0) {
+        throw new FactoryError(ERROR_CODES.invalidReview, `the ${incomplete.join(' and ')} part of the review didn't finish, so its verdict can't be trusted (log: ${logPath})`)
     }
 
     return { verdict, findings: structuredOutput.findings, report: structuredOutput.report ?? '' }

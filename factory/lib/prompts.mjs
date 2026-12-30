@@ -1,4 +1,4 @@
-import { REVIEW_VERDICTS } from './constants.mjs'
+import { AXIS_STATUSES, REVIEW_AXES, REVIEW_VERDICTS } from './constants.mjs'
 
 export const REVIEW_SCHEMA = Object.freeze({
     type: 'object',
@@ -6,8 +6,13 @@ export const REVIEW_SCHEMA = Object.freeze({
         verdict: { type: 'string', enum: Object.values(REVIEW_VERDICTS) },
         findings: { type: 'array', items: { type: 'string' } },
         report: { type: 'string' },
+        axes: {
+            type: 'object',
+            properties: Object.fromEntries(REVIEW_AXES.map((axis) => [axis, { type: 'string', enum: Object.values(AXIS_STATUSES) }])),
+            required: REVIEW_AXES,
+        },
     },
-    required: ['verdict', 'findings', 'report'],
+    required: ['verdict', 'findings', 'report', 'axes'],
 })
 
 export const PR_BODY_SCHEMA = Object.freeze({
@@ -93,7 +98,9 @@ ${ticketSection(issue)}
 - You are running unattended and must not edit any file. Do not ask anything: the fixed point and the spec are above.
 - Always spawn the Standards and Spec sub-agents in parallel, however small the diff: the separation is the point of this review.
 - Spawn both in one message with \`run_in_background: false\`, and give the structured output only once both reports are back. A backgrounded sub-agent ends your turn before it reports, and the factory reads only your final output.
-- Do not run tests or linters: the factory already ran its checks and they pass.
+- Do not run tests or linters: the factory already ran its checks and they pass. The implementer works test-first, so tests in the diff are requested: judge them on the test standards only.
+- Tell both sub-agents: run one git command per Bash call, with no \`cd\`, pipe or \`;\`, and use Read, Grep and Glob for files. Anything else is refused.
+- \`axes\`: "${AXIS_STATUSES.complete}" only when that sub-agent read the whole diff and reported. If it was refused a tool it needed, or returned nothing, say "${AXIS_STATUSES.incomplete}".
 - After aggregating the two axes, decide the verdict:
   - "${REVIEW_VERDICTS.fail}" if the Standards axis found a hard violation of a documented standard, or the Spec axis found a missing or partial requirement or a wrong implementation.
   - "${REVIEW_VERDICTS.pass}" otherwise. Baseline smells and scope creep alone are judgement calls: report them, but they do not fail the review.
