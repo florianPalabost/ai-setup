@@ -1,4 +1,4 @@
-import { AXIS_STATUSES, PROOF_VERDICTS, REVIEW_AXES, REVIEW_VERDICTS } from './constants.mjs'
+import { AXIS_STATUSES, PROOF_VERDICTS, REVIEW_AXES, REVIEW_VERDICTS, STOPPED_RUN_PREFIX } from './constants.mjs'
 import { APP_NODE, PROOF_DIR } from './proof.mjs'
 
 export const REVIEW_SCHEMA = Object.freeze({
@@ -78,8 +78,11 @@ export const PLAN_ALLOWED_TOOLS = Object.freeze(READ_ONLY_TOOLS)
 /** In `claude -p` these let the agent go idle until a wake-up, and the step's time budget runs out while it waits. */
 export const CODING_DISALLOWED_TOOLS = Object.freeze(['ScheduleWakeup', 'CronCreate', 'Monitor'])
 
+/** Why an earlier run stopped says nothing about the ticket, and is out of date by the next run. */
+const isStoppedRun = ({ body }) => body.startsWith(STOPPED_RUN_PREFIX)
+
 function ticketSection(issue) {
-    const comments = issue.comments.map((comment) => `**${comment.author}:**\n${comment.body}`).join('\n\n---\n\n')
+    const comments = issue.comments.filter((comment) => !isStoppedRun(comment)).map((comment) => `**${comment.author}:**\n${comment.body}`).join('\n\n---\n\n')
 
     return [
         `# Ticket #${issue.number}: ${issue.title}`,
@@ -208,7 +211,7 @@ ${codingRules(inContainer)}
 End with one line per finding saying how you fixed it.`
 }
 
-export function prBodyPrompt({ issue, base, implementationReport, reviewReport }) {
+export function prBodyPrompt({ issue, base, implementationReport, reviewReport, passedChecks }) {
     return `/pr
 Write the PR body for branch HEAD against \`origin/${base}\`, which implements ticket #${issue.number}. See the change with \`git diff origin/${base}...HEAD\` and \`git log origin/${base}..HEAD\`.
 
@@ -218,6 +221,9 @@ ${ticketSection(issue)}
 Use it for the Evidence section (the tests that failed before and pass after) and for Merge Danger. Do not copy it verbatim.
 
 ${implementationReport}
+
+# Checks
+${passedChecks.length > 0 ? `The factory ran these after that report, and they all passed on the final code. Where the report says one wasn't run or failed, it is out of date:\n${commandList(passedChecks)}` : 'No check ran on the final code, or some failed.'}
 
 # Automated review
 ${reviewReport}

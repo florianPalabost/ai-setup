@@ -5,7 +5,7 @@ import { baselineCachePath, baselineChecks, runChecks } from './checks.mjs'
 import { agentLogName, runClaude, transcriptResult, sandboxSettings, writeSandboxSettings } from './agent.mjs'
 import { allChecks } from './config.mjs'
 import { containerNameFor, removeContainer, startContainer } from './container.mjs'
-import { ERROR_CODES, FactoryError, LABELS, NOT_THE_TICKETS_FAULT, AXIS_STATUSES, PROOF_VERDICTS, RESUME_STEPS, REVIEW_AXES, REVIEW_VERDICTS, branchForIssue } from './constants.mjs'
+import { ERROR_CODES, FactoryError, LABELS, NOT_THE_TICKETS_FAULT, AXIS_STATUSES, PROOF_VERDICTS, RESUME_STEPS, REVIEW_AXES, REVIEW_VERDICTS, STOPPED_RUN_PREFIX, branchForIssue } from './constants.mjs'
 import { RUN_STEP, STEP_NAMES, STEP_STATUSES, issueRunsDir, latestRun, progressRecorder } from './progress.mjs'
 import { commentOnIssue, publishPr, repoUrlOf, swapLabels, viewIssue } from './github.mjs'
 import { CODING_DISALLOWED_TOOLS, PROOF_ALLOWED_TOOLS, PROOF_SCHEMA, PR_BODY_ALLOWED_TOOLS, PR_BODY_SCHEMA, REVIEW_ALLOWED_TOOLS, REVIEW_SCHEMA, implementPrompt, prBodyPrompt, proofPrompt, reviewPrompt, reworkPrompt } from './prompts.mjs'
@@ -342,7 +342,7 @@ export async function runTicket({ repo, issueNumber, config, options, log }) {
             STEP_NAMES.prBody,
             () =>
                 agentRun('pr-body', {
-                    prompt: prBodyPrompt({ issue, base, implementationReport, reviewReport: review.report || review.findings.join('\n') }),
+                    prompt: prBodyPrompt({ issue, base, implementationReport, reviewReport: review.report || review.findings.join('\n'), passedChecks }),
                     model: config.models.pr,
                     permissionMode: READ_ONLY_PERMISSION_MODE,
                     allowedTools: PR_BODY_ALLOWED_TOOLS,
@@ -370,7 +370,7 @@ export async function runTicket({ repo, issueNumber, config, options, log }) {
     } catch (error) {
         await reportToOrca({ comment: `factory: stopped, ${error.message.split('\n')[0].slice(0, 120)}` })
         if (!NOT_THE_TICKETS_FAULT.includes(error.code)) {
-            await commentOnIssue(issue.number, `Factory run stopped: ${error.message}${existsSync(worktreePath) ? `\n\nThe worktree is kept at \`${worktreePath}\`.` : ''}`, { cwd }).catch(() => {})
+            await commentOnIssue(issue.number, `${STOPPED_RUN_PREFIX} ${error.message}${existsSync(worktreePath) ? `\n\nThe worktree is kept at \`${worktreePath}\`.` : ''}`, { cwd }).catch(() => {})
         }
         await swapLabels(issue, { add: labelsAfterError(error, labelsBefore), remove: [LABELS.working] }, { cwd }).catch(() => {})
         await finishRun(STEP_STATUSES.error, error.message).catch(() => {})

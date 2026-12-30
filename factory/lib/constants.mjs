@@ -70,6 +70,8 @@ export const AXIS_STATUSES = Object.freeze({
     incomplete: 'incomplete',
 })
 
+export const STOPPED_RUN_PREFIX = 'Factory run stopped:'
+
 export class FactoryError extends Error {
     constructor(code, message) {
         super(message)
