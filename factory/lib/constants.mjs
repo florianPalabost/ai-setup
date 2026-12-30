@@ -30,6 +30,7 @@ export const ERROR_CODES = Object.freeze({
     remoteUnreachable: 'remote_unreachable',
     baseRed: 'base_red',
     noCommits: 'no_commits',
+    containerFailed: 'container_failed',
 })
 
 export const SYSTEM_ERROR_CODES = Object.freeze({
