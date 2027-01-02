@@ -34,10 +34,10 @@ cd ~/dev/ai-setup
 `install.sh` is idempotent and **never deletes anything**: whatever it would replace is moved to `~/.claude/backups/ai-setup-<timestamp>/`. The only exception is the [skill mirrors](GLOSSARY.md) it generates itself, kept in sync in place. It:
 
 0. Asks which app you run agents in, Herdr or Orca, and saves the answer in `~/.claude/.ai-setup-app`. Enter keeps the saved one (Herdr when nothing is saved); `--app herdr|orca` answers without asking, and a dry run or a non-interactive run keeps the saved one. With Orca, steps 7 to 9 leave everything herdr alone: no herdr skills, no herdr step, no herdr leftovers to remove. Nothing herdr already installed is removed. Orca itself isn't installed here; it comes from its own app
-1. Symlinks `global/AGENTS.md`, `global/CLAUDE.md`, `global/RTK.md`, `global/ORCA.md`, `global/HERDR.md` and the `global/hooks/agent-context.sh` hook into `~/.claude/`. The hook runs at session start and prints the sub-agent instructions of the app Claude runs in: `ORCA.md` in Orca, `HERDR.md` in Herdr, nothing in plain Claude Code (see [agent context](GLOSSARY.md))
+1. Symlinks `global/AGENTS.md`, `global/CLAUDE.md`, `global/RTK.md`, `global/ORCA.md`, `global/HERDR.md` and the hooks in `global/hooks/` into `~/.claude/`. `agent-context.sh` runs at session start and prints the sub-agent instructions of the app Claude runs in: `ORCA.md` in Orca, `HERDR.md` in Herdr, nothing in plain Claude Code (see [agent context](GLOSSARY.md))
 2. Links the [`factory`](factory) CLI into `~/.local/bin` (not on native Windows) and installs what its srt sandbox runs on: `srt` with `npm install -g @anthropic-ai/sandbox-runtime` (into `~/.local` where npm's global folder belongs to root), then bubblewrap, socat and ripgrep (only ripgrep on macOS) with `brew` or passwordless `apt`. Where `apt` needs a password, the run ends by printing the `sudo apt install …` command to run yourself
 3. Installs [rtk](https://github.com/rtk-ai/rtk) if it's missing (`brew`, `winget` on Windows, otherwise its install script), which condenses the output of the Bash commands Claude prefixes with it. Its instructions come from `global/RTK.md`, so `rtk init` isn't needed. Its `PreToolUse` hook isn't installed: it rewrites commands after auto mode has reviewed them, which gets them denied
-4. Merges `global/settings.json` into `~/.claude/settings.json` (merged, not symlinked, so machine-specific hooks never end up in the repo). It sets `CLAUDE_CODE_SHELL` to `/bin/bash`, so the Bash tool skips the aliases and options of an interactive zsh
+4. Merges `global/settings.json` into `~/.claude/settings.json` (merged, not symlinked, so machine-specific hooks never end up in the repo). It sets `CLAUDE_CODE_SHELL` to `/bin/bash`, so the Bash tool skips the aliases and options of an interactive zsh. It also keeps agents out of `.env` files (see [Security](#security))
 5. Symlinks the skills/commands/agents from `plugins/*/` into `~/.claude/`
 6. Adds the marketplaces and installs the plugins listed in [`manifests/plugins.txt`](manifests/plugins.txt), and the language servers the LSP ones need: `intelephense` and `typescript-language-server` with npm, `rust-analyzer` where there's `rustup`
 7. Installs the third-party skills listed in [`manifests/skills.txt`](manifests/skills.txt), from a git tag where the entry names one
@@ -141,6 +141,7 @@ global/AGENTS.md                  global instructions (cross-tool standard)
 global/CLAUDE.md                  imports AGENTS.md
 global/ORCA.md, HERDR.md          sub-agent instructions, loaded by the hook below only inside that app
 global/hooks/agent-context.sh     SessionStart hook that prints the one that matches
+global/hooks/deny-env.sh          PreToolUse hook that refuses calls naming a .env file
 global/settings.json              shared Claude Code settings
 manifests/plugins.txt             third-party plugins I use (written by snapshot.sh)
 manifests/skills.txt              third-party skills I use (written by snapshot.sh)
@@ -190,6 +191,7 @@ mattpocock/skills is my main workflow; run `/ask-matt` to pick the right skill. 
 
 - Nothing outside the files in this repo is published: no credentials, history, sessions, or memory.
 - [gitleaks](https://github.com/gitleaks/gitleaks) runs as a pre-commit hook (`pre-commit install`) and in CI.
+- Agents are refused every `.env` and `.env.*` file but `.env.example`, in any folder. Deny rules in `global/settings.json` cover the file tools, @-mentions and symlinks; the `deny-env.sh` hook adds the `.env.*` files outside the current folder and the Bash commands that name one. This stops accidents, not a determined agent: a command that reads the file without naming it still works, such as `grep -r KEY .`, `cat .e*`, a name built from variables, or a script that opens the file itself. Only a sandbox or keeping secrets off the machine stops those.
 
 ## License
 

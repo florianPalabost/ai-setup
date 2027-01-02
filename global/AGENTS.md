@@ -11,6 +11,7 @@
 ## Code
 
 - Use proper const for error codes.
+- Read env keys from `.env.example`, and pass a value to a command as an environment variable (`KEY=value command`); `.env` files are mine to open. Search folders with `git grep` or `rg`, which skip them, rather than `grep -r`.
 
 ### Laravel
 
