@@ -34,4 +34,5 @@
 - After `/implement` finishes (commits plus the `matt-code-review` fixes), push the branch and open a PR with `gh pr create`, its body written with `/pr`. For a child ticket, the PR's base is the parent feature branch, not `main`.
   - Fix every known issue before opening the PR; its body lists only what needs my decision.
   - Fill `/pr`'s Evidence with that proof, plus the new tests red on the old code and green on the new.
-  - Done means `gh pr checks --watch` is green; fix any red check before reporting. A review check that passed without reviewing (rate-limited, skipped) counts as not run: say so.
+  - Done means the independent review below is settled and `gh pr checks --watch` is green; fix any red check before reporting. A review check that passed without reviewing (rate-limited, skipped) counts as not run: say so.
+- Before calling any PR ready, get an independent review: a fresh agent that wrote none of its code runs `/matt-code-review` on it against its base and posts the report as a PR comment. Fix or answer each finding. CodeRabbit's review comes on top of this one.
